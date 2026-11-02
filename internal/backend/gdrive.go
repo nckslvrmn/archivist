@@ -21,7 +21,7 @@ type GDriveBackend struct {
 }
 
 // Initialize sets up the Google Drive backend
-func (b *GDriveBackend) Initialize(cfg map[string]interface{}, pathResolver PathResolver) error {
+func (b *GDriveBackend) Initialize(cfg map[string]any, pathResolver PathResolver) error {
 	ctx := context.Background()
 	var service *drive.Service
 	var err error

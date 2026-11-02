@@ -4,7 +4,6 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/gorilla/mux"
 	"github.com/nsilverman/archivist/internal/models"
 )
 
@@ -12,9 +11,8 @@ import (
 func (s *Server) listTasksHTML(w http.ResponseWriter, r *http.Request) {
 	tasks := s.config.GetTasks()
 
-	// Enrich with stats
 	type TaskWithStats struct {
-		Task  interface{}
+		Task  models.Task
 		Stats *models.TaskStats
 	}
 
@@ -23,11 +21,7 @@ func (s *Server) listTasksHTML(w http.ResponseWriter, r *http.Request) {
 		stats, err := s.db.GetTaskStats(task.ID)
 		if err != nil {
 			log.Printf("Error getting stats for task %s: %v", task.ID, err)
-			// If there's an error getting stats, create an empty stats object
 			stats = &models.TaskStats{}
-		} else {
-			log.Printf("Stats for task %s: Total=%d, Success=%d, Failure=%d",
-				task.ID, stats.TotalExecutions, stats.SuccessCount, stats.FailureCount)
 		}
 		enrichedTasks = append(enrichedTasks, TaskWithStats{
 			Task:  task,
@@ -40,19 +34,27 @@ func (s *Server) listTasksHTML(w http.ResponseWriter, r *http.Request) {
 
 // createTaskFormHTML handles GET /api/v1/tasks/form/create
 func (s *Server) createTaskFormHTML(w http.ResponseWriter, r *http.Request) {
-	backends := s.config.GetBackends()
-
-	data := map[string]interface{}{
-		"Backends": backends,
+	defaults := &models.Task{
+		Schedule: models.Schedule{Type: "simple", SimpleType: "hourly"},
+		ArchiveOptions: models.ArchiveOptions{
+			Format:       "tar.gz",
+			Compression:  "gzip",
+			UseTimestamp: true,
+			SyncOptions:  models.SyncOptions{CompareMethod: "auto"},
+		},
+		RetentionPolicy: models.RetentionPolicy{KeepLast: 7},
 	}
 
-	s.htmlResponse(w, "task_form_create.html", data)
+	s.htmlResponse(w, "task_form.html", map[string]any{
+		"Task":     defaults,
+		"Backends": s.config.GetBackends(),
+		"Edit":     false,
+	})
 }
 
 // editTaskFormHTML handles GET /api/v1/tasks/form/edit/{id}
 func (s *Server) editTaskFormHTML(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	id := vars["id"]
+	id := r.PathValue("id")
 
 	task, err := s.config.GetTask(id)
 	if err != nil {
@@ -60,20 +62,16 @@ func (s *Server) editTaskFormHTML(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	backends := s.config.GetBackends()
-
-	data := map[string]interface{}{
+	s.htmlResponse(w, "task_form.html", map[string]any{
 		"Task":     task,
-		"Backends": backends,
-	}
-
-	s.htmlResponse(w, "task_form_edit.html", data)
+		"Backends": s.config.GetBackends(),
+		"Edit":     true,
+	})
 }
 
 // dryRunTaskHTML handles POST /api/v1/tasks/{id}/dry-run
 func (s *Server) dryRunTaskHTML(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	id := vars["id"]
+	id := r.PathValue("id")
 
 	// Execute dry run using the executor (uses nil for backendIDs to use all task backends)
 	result, err := s.executor.ExecuteDryRun(id, nil)

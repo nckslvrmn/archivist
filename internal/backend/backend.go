@@ -2,6 +2,7 @@ package backend
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/nsilverman/archivist/internal/models"
@@ -13,7 +14,7 @@ type ProgressCallback func(bytesUploaded, totalBytes int64)
 // StorageBackend defines the interface for all storage backends
 type StorageBackend interface {
 	// Initialize connection with config
-	Initialize(config map[string]interface{}, pathResolver PathResolver) error
+	Initialize(config map[string]any, pathResolver PathResolver) error
 
 	// Test connection
 	Test() error
@@ -57,7 +58,7 @@ type HashedBackend interface {
 }
 
 // ErrRemoteObjectNotFound signals that the remote object does not exist.
-var ErrRemoteObjectNotFound = fmt.Errorf("remote object not found")
+var ErrRemoteObjectNotFound = errors.New("remote object not found")
 
 // PathResolver resolves paths relative to a root directory
 type PathResolver interface {
@@ -66,44 +67,25 @@ type PathResolver interface {
 
 // Factory creates a backend from a backend configuration
 func Factory(backend *models.Backend, pathResolver PathResolver) (StorageBackend, error) {
+	var b StorageBackend
 	switch backend.Type {
 	case "local":
-		b := &LocalBackend{}
-		if err := b.Initialize(backend.Config, pathResolver); err != nil {
-			return nil, err
-		}
-		return b, nil
+		b = &LocalBackend{}
 	case "s3":
-		b := &S3Backend{}
-		if err := b.Initialize(backend.Config, pathResolver); err != nil {
-			return nil, err
-		}
-		return b, nil
+		b = &S3Backend{}
 	case "gcs":
-		b := &GCSBackend{}
-		if err := b.Initialize(backend.Config, pathResolver); err != nil {
-			return nil, err
-		}
-		return b, nil
+		b = &GCSBackend{}
 	case "gdrive":
-		b := &GDriveBackend{}
-		if err := b.Initialize(backend.Config, pathResolver); err != nil {
-			return nil, err
-		}
-		return b, nil
+		b = &GDriveBackend{}
 	case "azure":
-		b := &AzureBackend{}
-		if err := b.Initialize(backend.Config, pathResolver); err != nil {
-			return nil, err
-		}
-		return b, nil
+		b = &AzureBackend{}
 	case "b2":
-		b := &B2Backend{}
-		if err := b.Initialize(backend.Config, pathResolver); err != nil {
-			return nil, err
-		}
-		return b, nil
+		b = &B2Backend{}
 	default:
 		return nil, fmt.Errorf("unknown backend type: %s", backend.Type)
 	}
+	if err := b.Initialize(backend.Config, pathResolver); err != nil {
+		return nil, err
+	}
+	return b, nil
 }

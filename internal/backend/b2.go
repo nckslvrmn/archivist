@@ -21,7 +21,7 @@ type B2Backend struct {
 }
 
 // Initialize sets up the B2 backend
-func (b *B2Backend) Initialize(cfg map[string]interface{}, pathResolver PathResolver) error {
+func (b *B2Backend) Initialize(cfg map[string]any, pathResolver PathResolver) error {
 	// Extract configuration
 	bucketName, ok := cfg["bucket"].(string)
 	if !ok || bucketName == "" {

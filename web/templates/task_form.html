@@ -1,0 +1,156 @@
+{{with .Task}}{{$edit := $.Edit}}{{$opts := .ArchiveOptions}}
+<h2>{{if $edit}}Edit task{{else}}New task{{end}}</h2>
+<form {{if $edit}}hx-put="/api/v1/tasks/{{.ID}}"{{else}}hx-post="/api/v1/tasks"{{end}} hx-swap="none"
+    x-data="{
+        scheduleType: '{{.Schedule.Type}}',
+        backupMode: '{{if eq $opts.Format "sync"}}sync{{else}}archive{{end}}',
+        useTimestamp: '{{$opts.UseTimestamp}}'
+    }">
+
+    <div class="form-group">
+        <label for="task-name">Name</label>
+        <input id="task-name" type="text" name="name" value="{{.Name}}" required autofocus>
+    </div>
+
+    <div class="form-group">
+        <label for="task-description">Description</label>
+        <textarea id="task-description" name="description" rows="2">{{.Description}}</textarea>
+    </div>
+
+    <div class="form-group">
+        <label for="source-path">Source path</label>
+        <div class="input-group">
+            <input id="source-path" type="text" name="source_path" value="{{.SourcePath}}" placeholder="/data/sources/..." required>
+            <button type="button" class="btn" hx-get="/api/v1/sources/html" hx-target="#file-browser-content">Browse</button>
+        </div>
+    </div>
+
+    <div class="form-group">
+        <label>Storage backends</label>
+        {{if $.Backends}}
+        <div class="backend-selector" x-data="{ picked: {{len .BackendIDs}} }"
+            x-effect="$refs.first.setCustomValidity(picked ? '' : 'Select at least one backend')">
+            {{range $i, $b := $.Backends}}
+            <label class="backend-option">
+                <input type="checkbox" name="backend_ids" value="{{$b.ID}}" {{if has $.Task.BackendIDs $b.ID}}checked{{end}}
+                    {{if eq $i 0}}x-ref="first"{{end}} @change="picked += $el.checked ? 1 : -1">
+                <span class="backend-option-content">
+                    <span class="backend-option-name">{{$b.Name}}</span>
+                    <span class="backend-option-type">{{$b.Type}}</span>
+                </span>
+            </label>
+            {{end}}
+        </div>
+        {{else}}
+        <p class="hint">No backends yet. Add one under Backends first.</p>
+        {{end}}
+    </div>
+
+    <div class="form-row">
+        <div class="form-group">
+            <label for="schedule-type">Schedule</label>
+            <select id="schedule-type" name="schedule_type" x-model="scheduleType">
+                <option value="simple">Preset</option>
+                <option value="cron">Cron expression</option>
+                <option value="manual">Manual only</option>
+            </select>
+        </div>
+
+        <div class="form-group" x-show="scheduleType === 'simple'" {{if ne .Schedule.Type "simple"}}x-cloak{{end}}>
+            <label for="simple-type">Frequency</label>
+            <select id="simple-type" name="simple_type">
+                <option value="hourly" {{if eq .Schedule.SimpleType "hourly"}}selected{{end}}>Hourly</option>
+                <option value="daily" {{if eq .Schedule.SimpleType "daily"}}selected{{end}}>Daily at 02:00</option>
+                <option value="weekly" {{if eq .Schedule.SimpleType "weekly"}}selected{{end}}>Weekly, Sunday 02:00</option>
+                <option value="monthly" {{if eq .Schedule.SimpleType "monthly"}}selected{{end}}>Monthly, 1st at 02:00</option>
+            </select>
+        </div>
+
+        <div class="form-group" x-show="scheduleType === 'cron'" {{if ne .Schedule.Type "cron"}}x-cloak{{end}}>
+            <label for="cron-expr">Cron expression</label>
+            <input id="cron-expr" type="text" name="cron_expr" value="{{.Schedule.CronExpr}}" placeholder="0 2 * * *" class="mono">
+        </div>
+    </div>
+
+    <div class="form-group">
+        <label for="backup-mode">Mode</label>
+        <select id="backup-mode" name="backup_mode" x-model="backupMode">
+            <option value="archive">Archive: one compressed file per run</option>
+            <option value="sync">Sync: mirror files individually</option>
+        </select>
+    </div>
+
+    <div x-show="backupMode === 'archive'" {{if eq $opts.Format "sync"}}x-cloak{{end}}>
+        <div class="form-row">
+            <div class="form-group">
+                <label for="compression">Compression</label>
+                <select id="compression" name="compression">
+                    <option value="gzip" {{if eq $opts.Compression "gzip"}}selected{{end}}>gzip (.tar.gz): widely compatible</option>
+                    <option value="zstd" {{if eq $opts.Compression "zstd"}}selected{{end}}>zstd (.tar.zst): faster, smaller</option>
+                    <option value="none" {{if eq $opts.Compression "none"}}selected{{end}}>none (.tar)</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="use-timestamp">File naming</label>
+                <select id="use-timestamp" name="use_timestamp" x-model="useTimestamp">
+                    <option value="true">Timestamped: keep each run</option>
+                    <option value="false">Fixed name: overwrite each run</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="form-row" x-show="useTimestamp === 'true'" {{if not $opts.UseTimestamp}}x-cloak{{end}}>
+            <div class="form-group">
+                <label for="keep-last">Keep last N backups</label>
+                <input id="keep-last" type="number" name="keep_last" min="0" value="{{.RetentionPolicy.KeepLast}}">
+                <small class="hint">0 keeps all.</small>
+            </div>
+            <div class="form-group">
+                <label for="keep-days">Delete after N days</label>
+                <input id="keep-days" type="number" name="keep_days" min="0" value="{{.RetentionPolicy.KeepDays}}">
+                <small class="hint">0 disables. The newest backup is never deleted.</small>
+            </div>
+        </div>
+    </div>
+
+    <div x-show="backupMode === 'sync'" {{if ne $opts.Format "sync"}}x-cloak{{end}}>
+        <div class="form-row">
+            <div class="form-group">
+                <label for="compare-method">Change detection</label>
+                <select id="compare-method" name="compare_method">
+                    {{$cm := $opts.SyncOptions.CompareMethod}}
+                    <option value="auto" {{if or (eq $cm "auto") (eq $cm "")}}selected{{end}}>Auto: remote hash, else size and mtime</option>
+                    <option value="hash" {{if eq $cm "hash"}}selected{{end}}>Hash: content only</option>
+                    <option value="mtime" {{if eq $cm "mtime"}}selected{{end}}>Size and modified time</option>
+                    <option value="size" {{if eq $cm "size"}}selected{{end}}>Size only: fastest, least accurate</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="delete-remote">Remote files missing locally</label>
+                <select id="delete-remote" name="delete_remote">
+                    <option value="false" {{if not $opts.SyncOptions.DeleteRemote}}selected{{end}}>Keep them</option>
+                    <option value="true" {{if $opts.SyncOptions.DeleteRemote}}selected{{end}}>Delete them: exact mirror</option>
+                </select>
+            </div>
+        </div>
+    </div>
+
+    <label class="switch">
+        <input type="checkbox" name="enabled" value="true" {{if .Enabled}}checked{{end}}>
+        <span>Enabled</span>
+    </label>
+
+    <div class="form-actions">
+        <button type="button" class="btn" data-close-modal>Cancel</button>
+        <button type="submit" class="btn btn-primary" {{if not $.Backends}}disabled{{end}}>{{if $edit}}Save changes{{else}}Create task{{end}}</button>
+    </div>
+</form>
+
+<dialog class="modal modal-sm" aria-label="Select source directory">
+    <h3>Select source directory</h3>
+    <div id="file-browser-content" class="file-browser"></div>
+    <div class="form-actions">
+        <button type="button" class="btn" data-close-modal>Cancel</button>
+    </div>
+</dialog>
+{{end}}

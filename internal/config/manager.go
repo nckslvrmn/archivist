@@ -2,10 +2,12 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -205,23 +207,23 @@ func cloneTask(t models.Task) models.Task {
 
 // deepCopyMap copies a JSON-shaped map (strings, numbers, bools, nested maps
 // and slices) so the caller cannot reach back into the live configuration.
-func deepCopyMap(in map[string]interface{}) map[string]interface{} {
+func deepCopyMap(in map[string]any) map[string]any {
 	if in == nil {
 		return nil
 	}
-	out := make(map[string]interface{}, len(in))
+	out := make(map[string]any, len(in))
 	for k, v := range in {
 		out[k] = deepCopyValue(v)
 	}
 	return out
 }
 
-func deepCopyValue(v interface{}) interface{} {
+func deepCopyValue(v any) any {
 	switch val := v.(type) {
-	case map[string]interface{}:
+	case map[string]any:
 		return deepCopyMap(val)
-	case []interface{}:
-		out := make([]interface{}, len(val))
+	case []any:
+		out := make([]any, len(val))
 		for i := range val {
 			out[i] = deepCopyValue(val[i])
 		}
@@ -323,6 +325,9 @@ func (m *Manager) UpdateBackend(id string, backend *models.Backend) error {
 	return fmt.Errorf("backend not found: %s", id)
 }
 
+// ErrBackendInUse is returned when deleting a backend that a task references.
+var ErrBackendInUse = errors.New("backend is in use by task")
+
 // DeleteBackend deletes a backend
 func (m *Manager) DeleteBackend(id string) error {
 	m.mu.Lock()
@@ -330,10 +335,8 @@ func (m *Manager) DeleteBackend(id string) error {
 
 	// Check if backend is used by any task
 	for _, task := range m.config.Tasks {
-		for _, backendID := range task.BackendIDs {
-			if backendID == id {
-				return fmt.Errorf("backend is in use by task: %s", task.Name)
-			}
+		if slices.Contains(task.BackendIDs, id) {
+			return fmt.Errorf("%w: %s", ErrBackendInUse, task.Name)
 		}
 	}
 

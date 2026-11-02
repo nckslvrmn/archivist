@@ -18,7 +18,7 @@ func newLocalBackend(t *testing.T) (*LocalBackend, string) {
 	t.Helper()
 	base := t.TempDir()
 	b := &LocalBackend{}
-	if err := b.Initialize(map[string]interface{}{"path": base}, testResolver{}); err != nil {
+	if err := b.Initialize(map[string]any{"path": base}, testResolver{}); err != nil {
 		t.Fatalf("Initialize: %v", err)
 	}
 	return b, base

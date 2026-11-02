@@ -51,7 +51,7 @@ func newTestExecutor(t *testing.T, sourceBytes int) (*Executor, *storage.Databas
 
 	if err := cfg.AddBackend(&models.Backend{
 		ID: "local1", Type: "local", Name: "local1", Enabled: true,
-		Config: map[string]interface{}{"path": filepath.Join(root, "backups")},
+		Config: map[string]any{"path": filepath.Join(root, "backups")},
 	}); err != nil {
 		t.Fatalf("AddBackend: %v", err)
 	}
@@ -110,10 +110,8 @@ func TestExecuteRejectsConcurrentRuns(t *testing.T) {
 	var rejected int
 
 	start := make(chan struct{})
-	for i := 0; i < callers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range callers {
+		wg.Go(func() {
 			<-start
 			_, err := e.Execute(taskID)
 			mu.Lock()
@@ -123,7 +121,7 @@ func TestExecuteRejectsConcurrentRuns(t *testing.T) {
 			} else {
 				rejected++
 			}
-		}()
+		})
 	}
 	close(start)
 	wg.Wait()
@@ -152,7 +150,7 @@ func TestExecuteRejectsConcurrentRuns(t *testing.T) {
 func TestExecuteAfterCompletion(t *testing.T) {
 	e, db, taskID := newTestExecutor(t, 256*1024)
 
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		if _, err := e.Execute(taskID); err != nil {
 			t.Fatalf("run %d: Execute: %v", i+1, err)
 		}

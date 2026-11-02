@@ -3,7 +3,7 @@ package api
 import (
 	"net/http"
 
-	"github.com/gorilla/mux"
+	"github.com/nsilverman/archivist/internal/models"
 )
 
 // listBackendsHTML handles GET /api/v1/backends/html
@@ -14,13 +14,15 @@ func (s *Server) listBackendsHTML(w http.ResponseWriter, r *http.Request) {
 
 // createBackendFormHTML handles GET /api/v1/backends/form/create
 func (s *Server) createBackendFormHTML(w http.ResponseWriter, r *http.Request) {
-	s.htmlResponse(w, "backend_form_create.html", nil)
+	s.htmlResponse(w, "backend_form.html", map[string]any{
+		"Backend": &models.Backend{Type: "local", Enabled: true},
+		"Edit":    false,
+	})
 }
 
 // editBackendFormHTML handles GET /api/v1/backends/form/edit/{id}
 func (s *Server) editBackendFormHTML(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	id := vars["id"]
+	id := r.PathValue("id")
 
 	backend, err := s.config.GetBackend(id)
 	if err != nil {
@@ -28,5 +30,11 @@ func (s *Server) editBackendFormHTML(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.htmlResponse(w, "backend_form_edit.html", backend)
+	// The form only needs to know which secrets are set, never their values.
+	backend.Config = maskSensitiveFields(backend.Config)
+
+	s.htmlResponse(w, "backend_form.html", map[string]any{
+		"Backend": backend,
+		"Edit":    true,
+	})
 }

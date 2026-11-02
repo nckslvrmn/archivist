@@ -10,8 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
-	"github.com/gorilla/mux"
 	"github.com/gorilla/websocket"
 	"github.com/nsilverman/archivist/internal/config"
 	"github.com/nsilverman/archivist/internal/executor"
@@ -33,20 +33,21 @@ type Server struct {
 	// allowedOrigins holds lowercased host[:port] values accepted in addition
 	// to the request's own Host.
 	allowedOrigins map[string]bool
+	version        string
 }
 
 // Response represents a standard API response
 type Response struct {
-	Success bool        `json:"success"`
-	Data    interface{} `json:"data,omitempty"`
-	Error   *ErrorInfo  `json:"error,omitempty"`
+	Success bool       `json:"success"`
+	Data    any        `json:"data,omitempty"`
+	Error   *ErrorInfo `json:"error,omitempty"`
 }
 
 // ErrorInfo represents error information
 type ErrorInfo struct {
-	Code    string      `json:"code"`
-	Message string      `json:"message"`
-	Details interface{} `json:"details,omitempty"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Details any    `json:"details,omitempty"`
 }
 
 // Options configures optional server behaviour.
@@ -55,6 +56,8 @@ type Options struct {
 	// deployments served under a different host than the browser addresses
 	// (e.g. behind a proxy that rewrites Host). Same-origin is always allowed.
 	AllowedOrigins []string
+	// Version is reported by the health endpoint.
+	Version string
 }
 
 // NewServer creates a new API server
@@ -67,6 +70,7 @@ func NewServer(cfg *config.Manager, db *storage.Database, exec *executor.Executo
 		templates:      make(map[string]*template.Template),
 		wsClients:      make(map[*websocket.Conn]bool),
 		allowedOrigins: normalizeOrigins(opts.AllowedOrigins),
+		version:        opts.Version,
 	}
 	s.upgrader = websocket.Upgrader{CheckOrigin: s.checkOrigin}
 
@@ -90,15 +94,13 @@ func (s *Server) initTemplates() error {
 		"dashboard.html",
 		"executions_list.html",
 		"file_browser.html",
-		"task_form_create.html",
-		"backend_form_create.html",
-		"backend_form_edit.html",
-		"task_form_edit.html",
+		"task_form.html",
+		"backend_form.html",
 	}
 
 	for _, tmplName := range templateFiles {
 		tmplPath := filepath.Join("web", "templates", tmplName)
-		tmpl, err := template.ParseFiles(tmplPath)
+		tmpl, err := template.New(tmplName).Funcs(templateFuncs).ParseFiles(tmplPath)
 		if err != nil {
 			return err
 		}
@@ -109,91 +111,82 @@ func (s *Server) initTemplates() error {
 	return nil
 }
 
-// Router returns the HTTP router
-func (s *Server) Router() *mux.Router {
-	r := mux.NewRouter()
+// Router returns the HTTP handler
+func (s *Server) Router() http.Handler {
+	mux := http.NewServeMux()
 
-	// Logging middleware
-	r.Use(func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			log.Printf("%s %s", r.Method, r.URL.Path)
-			next.ServeHTTP(w, r)
-		})
-	})
-
-	// API routes
-	api := r.PathPrefix("/api/v1").Subrouter()
-
-	// HTML routes MUST come before parameterized routes to avoid conflicts
 	// Tasks HTML
-	api.HandleFunc("/tasks/html", s.listTasksHTML).Methods("GET")
-	api.HandleFunc("/tasks/form/create", s.createTaskFormHTML).Methods("GET")
-	api.HandleFunc("/tasks/form/edit/{id}", s.editTaskFormHTML).Methods("GET")
+	mux.HandleFunc("GET /api/v1/tasks/html", s.listTasksHTML)
+	mux.HandleFunc("GET /api/v1/tasks/form/create", s.createTaskFormHTML)
+	mux.HandleFunc("GET /api/v1/tasks/form/edit/{id}", s.editTaskFormHTML)
 
 	// Backends HTML
-	api.HandleFunc("/backends/html", s.listBackendsHTML).Methods("GET")
-	api.HandleFunc("/backends/form/create", s.createBackendFormHTML).Methods("GET")
-	api.HandleFunc("/backends/form/edit/{id}", s.editBackendFormHTML).Methods("GET")
+	mux.HandleFunc("GET /api/v1/backends/html", s.listBackendsHTML)
+	mux.HandleFunc("GET /api/v1/backends/form/create", s.createBackendFormHTML)
+	mux.HandleFunc("GET /api/v1/backends/form/edit/{id}", s.editBackendFormHTML)
 
 	// Executions HTML
-	api.HandleFunc("/executions/html", s.listExecutionsHTML).Methods("GET")
+	mux.HandleFunc("GET /api/v1/executions/html", s.listExecutionsHTML)
 
 	// Dashboard HTML
-	api.HandleFunc("/dashboard/html", s.dashboardHTML).Methods("GET")
+	mux.HandleFunc("GET /api/v1/dashboard/html", s.dashboardHTML)
 
 	// Sources HTML (file browser)
-	api.HandleFunc("/sources/html", s.listSourcesHTML).Methods("GET")
+	mux.HandleFunc("GET /api/v1/sources/html", s.listSourcesHTML)
 
 	// Tasks (JSON API)
-	api.HandleFunc("/tasks", s.listTasks).Methods("GET")
-	api.HandleFunc("/tasks", s.createTask).Methods("POST")
-	api.HandleFunc("/tasks/{id}/dry-run", s.dryRunTaskHTML).Methods("POST")
-	api.HandleFunc("/tasks/{id}/execute", s.executeTask).Methods("POST")
-	api.HandleFunc("/tasks/{id}/enable", s.enableTask).Methods("POST")
-	api.HandleFunc("/tasks/{id}/disable", s.disableTask).Methods("POST")
-	api.HandleFunc("/tasks/{id}", s.getTask).Methods("GET")
-	api.HandleFunc("/tasks/{id}", s.updateTask).Methods("PUT")
-	api.HandleFunc("/tasks/{id}", s.deleteTask).Methods("DELETE")
+	mux.HandleFunc("GET /api/v1/tasks", s.listTasks)
+	mux.HandleFunc("POST /api/v1/tasks", s.createTask)
+	mux.HandleFunc("POST /api/v1/tasks/{id}/dry-run", s.dryRunTaskHTML)
+	mux.HandleFunc("POST /api/v1/tasks/{id}/execute", s.executeTask)
+	mux.HandleFunc("POST /api/v1/tasks/{id}/enable", s.enableTask)
+	mux.HandleFunc("POST /api/v1/tasks/{id}/disable", s.disableTask)
+	mux.HandleFunc("GET /api/v1/tasks/{id}", s.getTask)
+	mux.HandleFunc("PUT /api/v1/tasks/{id}", s.updateTask)
+	mux.HandleFunc("DELETE /api/v1/tasks/{id}", s.deleteTask)
 
 	// Backends (JSON API)
-	api.HandleFunc("/backends", s.listBackends).Methods("GET")
-	api.HandleFunc("/backends", s.createBackend).Methods("POST")
-	api.HandleFunc("/backends/{id}/test", s.testBackend).Methods("POST")
-	api.HandleFunc("/backends/{id}", s.getBackend).Methods("GET")
-	api.HandleFunc("/backends/{id}", s.updateBackend).Methods("PUT")
-	api.HandleFunc("/backends/{id}", s.deleteBackend).Methods("DELETE")
+	mux.HandleFunc("GET /api/v1/backends", s.listBackends)
+	mux.HandleFunc("POST /api/v1/backends", s.createBackend)
+	mux.HandleFunc("POST /api/v1/backends/{id}/test", s.testBackend)
+	mux.HandleFunc("GET /api/v1/backends/{id}", s.getBackend)
+	mux.HandleFunc("PUT /api/v1/backends/{id}", s.updateBackend)
+	mux.HandleFunc("DELETE /api/v1/backends/{id}", s.deleteBackend)
 
 	// Executions (JSON API)
-	api.HandleFunc("/executions", s.listExecutions).Methods("GET")
-	api.HandleFunc("/executions", s.clearHistory).Methods("DELETE")
-	api.HandleFunc("/executions/{id}/cancel", s.cancelExecution).Methods("POST")
-	api.HandleFunc("/executions/{id}", s.getExecution).Methods("GET")
+	mux.HandleFunc("GET /api/v1/executions", s.listExecutions)
+	mux.HandleFunc("DELETE /api/v1/executions", s.clearHistory)
+	mux.HandleFunc("POST /api/v1/executions/{id}/cancel", s.cancelExecution)
+	mux.HandleFunc("GET /api/v1/executions/{id}", s.getExecution)
 
 	// Sources
-	api.HandleFunc("/sources", s.listSources).Methods("GET")
+	mux.HandleFunc("GET /api/v1/sources", s.listSources)
 
 	// Configuration
-	api.HandleFunc("/config", s.getConfig).Methods("GET")
-	api.HandleFunc("/config/settings", s.updateSettings).Methods("PUT")
+	mux.HandleFunc("GET /api/v1/config", s.getConfig)
+	mux.HandleFunc("PUT /api/v1/config/settings", s.updateSettings)
 
 	// System
-	api.HandleFunc("/system/health", s.healthCheck).Methods("GET")
-	api.HandleFunc("/system/stats", s.systemStats).Methods("GET")
+	mux.HandleFunc("GET /api/v1/system/health", s.healthCheck)
+	mux.HandleFunc("GET /api/v1/system/stats", s.systemStats)
 
 	// WebSocket
-	api.HandleFunc("/ws/progress", s.handleWebSocket)
+	mux.HandleFunc("/api/v1/ws/progress", s.handleWebSocket)
 
 	// Serve static files
 	fs := http.FileServer(http.Dir("./web/static"))
-	r.PathPrefix("/css/").Handler(fs)
-	r.PathPrefix("/js/").Handler(fs)
+	mux.Handle("GET /css/", fs)
+	mux.Handle("GET /js/", fs)
 
 	// Serve index.html at root
-	r.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, "./web/static/index.html")
 	})
 
-	return r
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		log.Printf("%s %s", r.Method, r.URL.Path)
+		mux.ServeHTTP(w, r)
+	})
 }
 
 // normalizeOrigins turns configured origins ("https://host:8080", "host:8080")
@@ -250,6 +243,10 @@ func (s *Server) checkOrigin(r *http.Request) bool {
 	return false
 }
 
+// wsWriteTimeout bounds each progress write. Broadcasts run under wsMu on the
+// executor's goroutines, so one stalled client would otherwise stall backups.
+const wsWriteTimeout = 10 * time.Second
+
 // BroadcastProgress implements executor.ProgressBroadcaster.
 // Uses an exclusive lock so concurrent task goroutines cannot write to the
 // same WebSocket connection simultaneously (gorilla/websocket requires
@@ -260,6 +257,10 @@ func (s *Server) BroadcastProgress(event models.ProgressEvent) {
 
 	var failed []*websocket.Conn
 	for client := range s.wsClients {
+		if err := client.SetWriteDeadline(time.Now().Add(wsWriteTimeout)); err != nil {
+			failed = append(failed, client)
+			continue
+		}
 		if err := client.WriteJSON(event); err != nil {
 			failed = append(failed, client)
 		}
@@ -301,11 +302,26 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 }
 
 // Helper functions
-func (s *Server) success(w http.ResponseWriter, data interface{}) {
+func (s *Server) success(w http.ResponseWriter, data any) {
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(Response{Success: true, Data: data}); err != nil {
 		log.Printf("Error encoding success response: %v", err)
 	}
+}
+
+// notify sets HX-Trigger so htmx fires the named events once the response
+// lands, plus a success toast when message is non-empty. Browsers decode
+// header values as Latin-1, so messages must stay ASCII.
+func notify(w http.ResponseWriter, message string, events ...string) {
+	trigger := make(map[string]any, len(events)+1)
+	for _, event := range events {
+		trigger[event] = struct{}{}
+	}
+	if message != "" {
+		trigger["toast"] = map[string]string{"message": message, "type": "success"}
+	}
+	header, _ := json.Marshal(trigger)
+	w.Header().Set("HX-Trigger", string(header))
 }
 
 func (s *Server) error(w http.ResponseWriter, code string, message string, status int) {
@@ -324,9 +340,9 @@ func (s *Server) error(w http.ResponseWriter, code string, message string, statu
 
 // Health check
 func (s *Server) healthCheck(w http.ResponseWriter, r *http.Request) {
-	s.success(w, map[string]interface{}{
+	s.success(w, map[string]any{
 		"status":  "healthy",
-		"version": "1.0.0-dev",
+		"version": s.version,
 	})
 }
 

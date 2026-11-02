@@ -296,7 +296,7 @@ func TestBuildCancelled(t *testing.T) {
 	if err := os.MkdirAll(src, 0755); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		name := filepath.Join(src, fmt.Sprintf("f%02d.txt", i))
 		if err := os.WriteFile(name, make([]byte, 1024), 0644); err != nil {
 			t.Fatal(err)

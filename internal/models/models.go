@@ -12,15 +12,15 @@ type Config struct {
 
 // Backend represents a storage backend configuration
 type Backend struct {
-	ID             string                 `json:"id"`
-	Type           string                 `json:"type"` // s3, gcs, gdrive, azure, b2, local
-	Name           string                 `json:"name"`
-	Config         map[string]interface{} `json:"config"`
-	Enabled        bool                   `json:"enabled"`
-	CreatedAt      time.Time              `json:"created_at"`
-	UpdatedAt      time.Time              `json:"updated_at"`
-	LastTest       *time.Time             `json:"last_test,omitempty"`
-	LastTestStatus string                 `json:"last_test_status,omitempty"`
+	ID             string         `json:"id"`
+	Type           string         `json:"type"` // s3, gcs, gdrive, azure, b2, local
+	Name           string         `json:"name"`
+	Config         map[string]any `json:"config"`
+	Enabled        bool           `json:"enabled"`
+	CreatedAt      time.Time      `json:"created_at"`
+	UpdatedAt      time.Time      `json:"updated_at"`
+	LastTest       *time.Time     `json:"last_test,omitempty"`
+	LastTestStatus string         `json:"last_test_status,omitempty"`
 }
 
 // Task represents a backup task configuration
@@ -187,8 +187,8 @@ type SystemInfo struct {
 
 // ProgressEvent represents a progress update event
 type ProgressEvent struct {
-	Type string      `json:"type"` // execution_started, archive_progress, upload_progress, execution_completed, execution_failed
-	Data interface{} `json:"data"`
+	Type string `json:"type"` // execution_started, archive_progress, upload_progress, execution_completed, execution_failed
+	Data any    `json:"data"`
 }
 
 // ArchiveProgress represents archive creation progress

@@ -1,12 +1,13 @@
 package executor
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -110,7 +111,7 @@ func (e *Executor) Execute(taskID string) (string, error) {
 	// Broadcast execution started
 	e.broadcastEvent(models.ProgressEvent{
 		Type: "execution_started",
-		Data: map[string]interface{}{
+		Data: map[string]any{
 			"execution_id": executionID,
 			"task_id":      taskID,
 			"task_name":    task.Name,
@@ -360,8 +361,8 @@ func (e *Executor) scanSourceDirectory(sourcePath string) (*models.FilesSummary,
 	}
 
 	// Sort and get top 10 files by size
-	sort.Slice(allFiles, func(i, j int) bool {
-		return allFiles[i].Size > allFiles[j].Size
+	slices.SortFunc(allFiles, func(a, b models.FileDetail) int {
+		return cmp.Compare(b.Size, a.Size)
 	})
 	if len(allFiles) > 10 {
 		summary.TopFiles = allFiles[:10]
@@ -523,45 +524,19 @@ func (e *Executor) runExecution(ctx context.Context, task *models.Task, executio
 		return e.uploadToBackend(ctx, backendID, task, archivePath, execution)
 	})
 
-	var uploadErrors []error
+	var uploadErrors []string
 	for i := range backendResults {
 		result := backendResults[i]
 		if dbErr := e.db.AddBackendUpload(execution.ID, &result); dbErr != nil {
 			log.Printf("Error adding backend upload: %v", dbErr)
 		}
 		if result.Status == "failed" {
-			uploadErrors = append(uploadErrors, fmt.Errorf("backend %s: %s", result.BackendName, result.ErrorMessage))
+			uploadErrors = append(uploadErrors, fmt.Sprintf("backend %s: %s", result.BackendName, result.ErrorMessage))
 		}
 	}
 
 	execution.BackendResults = backendResults
-
-	// Determine overall status
-	if ctx.Err() != nil {
-		// Cancellation is a user action, not a backup failure.
-		execution.Status = "cancelled"
-		execution.ErrorMessage = "Execution cancelled"
-	} else if len(uploadErrors) == len(task.BackendIDs) {
-		// All uploads failed
-		execution.Status = "failed"
-		// Include detailed error messages
-		errorDetails := make([]string, len(uploadErrors))
-		for i, err := range uploadErrors {
-			errorDetails[i] = err.Error()
-		}
-		execution.ErrorMessage = fmt.Sprintf("All backend uploads failed: %s", strings.Join(errorDetails, "; "))
-	} else if len(uploadErrors) > 0 {
-		// Some uploads failed
-		execution.Status = "success"
-		errorDetails := make([]string, len(uploadErrors))
-		for i, err := range uploadErrors {
-			errorDetails[i] = err.Error()
-		}
-		execution.ErrorMessage = fmt.Sprintf("%d of %d backends failed: %s", len(uploadErrors), len(task.BackendIDs), strings.Join(errorDetails, "; "))
-	} else {
-		// All succeeded
-		execution.Status = "success"
-	}
+	setFinalStatus(ctx, execution, uploadErrors, len(task.BackendIDs), "uploads")
 
 	// Complete execution
 	now := time.Now()
@@ -589,7 +564,7 @@ func (e *Executor) runExecution(ctx context.Context, task *models.Task, executio
 	// Broadcast completion
 	e.broadcastEvent(models.ProgressEvent{
 		Type: "execution_completed",
-		Data: map[string]interface{}{
+		Data: map[string]any{
 			"execution_id":       execution.ID,
 			"task_id":            task.ID,
 			"status":             execution.Status,
@@ -613,7 +588,7 @@ func (e *Executor) runSyncExecution(ctx context.Context, task *models.Task, exec
 		return e.syncToBackend(ctx, backendID, task, sourcePath, execution)
 	})
 
-	var syncErrors []error
+	var syncErrors []string
 	var totalBytesUploaded int64
 	for i := range backendResults {
 		result := backendResults[i]
@@ -621,7 +596,7 @@ func (e *Executor) runSyncExecution(ctx context.Context, task *models.Task, exec
 			log.Printf("Error adding backend upload: %v", dbErr)
 		}
 		if result.Status == "failed" {
-			syncErrors = append(syncErrors, fmt.Errorf("backend %s: %s", result.BackendName, result.ErrorMessage))
+			syncErrors = append(syncErrors, fmt.Sprintf("backend %s: %s", result.BackendName, result.ErrorMessage))
 		} else {
 			totalBytesUploaded += result.Size
 		}
@@ -629,32 +604,7 @@ func (e *Executor) runSyncExecution(ctx context.Context, task *models.Task, exec
 
 	execution.BackendResults = backendResults
 	execution.ArchiveSize = totalBytesUploaded // Use total synced size
-
-	// Determine overall status
-	if ctx.Err() != nil {
-		// Cancellation is a user action, not a backup failure.
-		execution.Status = "cancelled"
-		execution.ErrorMessage = "Execution cancelled"
-	} else if len(syncErrors) == len(task.BackendIDs) {
-		// All syncs failed
-		execution.Status = "failed"
-		errorDetails := make([]string, len(syncErrors))
-		for i, err := range syncErrors {
-			errorDetails[i] = err.Error()
-		}
-		execution.ErrorMessage = fmt.Sprintf("All backend syncs failed: %s", strings.Join(errorDetails, "; "))
-	} else if len(syncErrors) > 0 {
-		// Some syncs failed
-		execution.Status = "success"
-		errorDetails := make([]string, len(syncErrors))
-		for i, err := range syncErrors {
-			errorDetails[i] = err.Error()
-		}
-		execution.ErrorMessage = fmt.Sprintf("%d of %d backends failed: %s", len(syncErrors), len(task.BackendIDs), strings.Join(errorDetails, "; "))
-	} else {
-		// All succeeded
-		execution.Status = "success"
-	}
+	setFinalStatus(ctx, execution, syncErrors, len(task.BackendIDs), "syncs")
 
 	// Complete execution
 	now := time.Now()
@@ -674,7 +624,7 @@ func (e *Executor) runSyncExecution(ctx context.Context, task *models.Task, exec
 	// Broadcast completion
 	e.broadcastEvent(models.ProgressEvent{
 		Type: "execution_completed",
-		Data: map[string]interface{}{
+		Data: map[string]any{
 			"execution_id":       execution.ID,
 			"task_id":            task.ID,
 			"status":             execution.Status,
@@ -687,6 +637,25 @@ func (e *Executor) runSyncExecution(ctx context.Context, task *models.Task, exec
 	})
 
 	return nil
+}
+
+// setFinalStatus derives the execution's status and error message from the
+// per-backend failures. A partial failure still counts as success.
+func setFinalStatus(ctx context.Context, execution *models.Execution, failures []string, total int, op string) {
+	switch {
+	case ctx.Err() != nil:
+		// Cancellation is a user action, not a backup failure.
+		execution.Status = "cancelled"
+		execution.ErrorMessage = "Execution cancelled"
+	case len(failures) == total:
+		execution.Status = "failed"
+		execution.ErrorMessage = fmt.Sprintf("All backend %s failed: %s", op, strings.Join(failures, "; "))
+	case len(failures) > 0:
+		execution.Status = "success"
+		execution.ErrorMessage = fmt.Sprintf("%d of %d backends failed: %s", len(failures), total, strings.Join(failures, "; "))
+	default:
+		execution.Status = "success"
+	}
 }
 
 // syncToBackend syncs files to a specific backend
@@ -742,7 +711,7 @@ func (e *Executor) syncToBackend(ctx context.Context, backendID string, task *mo
 
 			e.broadcastEvent(models.ProgressEvent{
 				Type: "sync_progress",
-				Data: map[string]interface{}{
+				Data: map[string]any{
 					"execution_id":     execution.ID,
 					"backend_id":       backendID,
 					"backend_name":     backendCfg.Name,
@@ -897,21 +866,19 @@ func (e *Executor) runBackendsParallel(backendIDs []string, work func(backendID 
 		return results
 	}
 
-	cap := e.config.GetSettings().MaxConcurrentBackends
-	if cap <= 0 || cap > len(backendIDs) {
-		cap = len(backendIDs)
+	limit := e.config.GetSettings().MaxConcurrentBackends
+	if limit <= 0 || limit > len(backendIDs) {
+		limit = len(backendIDs)
 	}
 
-	sem := make(chan struct{}, cap)
+	sem := make(chan struct{}, limit)
 	var wg sync.WaitGroup
 	for i, id := range backendIDs {
-		wg.Add(1)
 		sem <- struct{}{}
-		go func(idx int, backendID string) {
-			defer wg.Done()
+		wg.Go(func() {
 			defer func() { <-sem }()
-			results[idx] = work(backendID)
-		}(i, id)
+			results[i] = work(id)
+		})
 	}
 	wg.Wait()
 	return results
@@ -950,10 +917,9 @@ func (e *Executor) priorArchiveMatches(ctx context.Context, b backend.StorageBac
 	}
 
 	// Pick newest by LastModified (RFC3339 sorts lexicographically).
-	sort.Slice(candidates, func(i, j int) bool {
-		return candidates[i].LastModified > candidates[j].LastModified
+	newest := slices.MaxFunc(candidates, func(a, b backend.BackupInfo) int {
+		return strings.Compare(a.LastModified, b.LastModified)
 	})
-	newest := candidates[0]
 
 	matched, _, err := backend.RemoteMatchesHash(ctx, b, newest.Path, algo, hexDigest)
 	if err != nil {
@@ -1071,8 +1037,8 @@ func selectExpiredBackups(backups []backend.BackupInfo, policy models.RetentionP
 	}
 
 	// Oldest first, so the leading entries are the deletion candidates.
-	sort.Slice(sorted, func(i, j int) bool {
-		return sorted[i].modTime.Before(sorted[j].modTime)
+	slices.SortFunc(sorted, func(a, b dated) int {
+		return a.modTime.Compare(b.modTime)
 	})
 
 	ageCutoff := now.AddDate(0, 0, -policy.KeepDays)
@@ -1132,18 +1098,6 @@ func (e *Executor) IsRunning(taskID string) bool {
 	return exists
 }
 
-// GetRunningExecutions returns all running executions
-func (e *Executor) GetRunningExecutions() []string {
-	e.mu.RLock()
-	defer e.mu.RUnlock()
-
-	var ids []string
-	for _, running := range e.running {
-		ids = append(ids, running.ID)
-	}
-	return ids
-}
-
 // broadcastEvent broadcasts a progress event
 func (e *Executor) broadcastEvent(event models.ProgressEvent) {
 	if e.progress != nil {
@@ -1155,7 +1109,7 @@ func (e *Executor) broadcastEvent(event models.ProgressEvent) {
 func (e *Executor) broadcastExecutionFailed(execution *models.Execution) {
 	e.broadcastEvent(models.ProgressEvent{
 		Type: "execution_failed",
-		Data: map[string]interface{}{
+		Data: map[string]any{
 			"execution_id":  execution.ID,
 			"task_id":       execution.TaskID,
 			"status":        execution.Status,

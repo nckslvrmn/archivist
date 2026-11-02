@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log"
-	"math"
 	"time"
 )
 
@@ -49,7 +48,7 @@ func UploadWithRetry(ctx context.Context, b StorageBackend, localPath, remotePat
 			break
 		}
 
-		delay := time.Duration(math.Pow(2, float64(attempt-1))) * cfg.InitialDelay
+		delay := cfg.InitialDelay << (attempt - 1)
 		if cfg.MaxDelay > 0 && delay > cfg.MaxDelay {
 			delay = cfg.MaxDelay
 		}

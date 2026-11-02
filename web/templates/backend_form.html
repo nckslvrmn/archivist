@@ -1,0 +1,224 @@
+{{with .Backend}}{{$c := .Config}}{{$edit := $.Edit}}
+<h2>{{if $edit}}Edit backend{{else}}New backend{{end}}</h2>
+<form {{if $edit}}hx-put="/api/v1/backends/{{.ID}}"{{else}}hx-post="/api/v1/backends"{{end}} hx-swap="none"
+    x-data="{ type: '{{.Type}}' }">
+
+    <div class="form-group">
+        <label for="backend-name">Name</label>
+        <input id="backend-name" type="text" name="name" value="{{.Name}}" required autofocus>
+    </div>
+
+    <div class="form-group">
+        <label for="backend-type">Type</label>
+        {{/* A disabled select is not submitted; updateBackend keeps the stored type. */}}
+        <select id="backend-type" name="type" x-model="type" {{if $edit}}disabled{{end}}>
+            <option value="local">Local filesystem</option>
+            <option value="s3">AWS S3 / S3-compatible</option>
+            <option value="gcs">Google Cloud Storage</option>
+            <option value="gdrive">Google Drive</option>
+            <option value="azure">Azure Blob Storage</option>
+            <option value="b2">Backblaze B2</option>
+        </select>
+        {{if $edit}}<small class="hint">The type cannot be changed after creation.</small>{{end}}
+    </div>
+
+    {{/* Only the selected type's fieldset is enabled, so the shared field
+         names (bucket, prefix, storage_tier) are submitted exactly once. */}}
+    <fieldset x-show="type === 'local'" :disabled="type !== 'local'">
+        <div class="form-group">
+            <label>Local path</label>
+            <input type="text" name="config_path" value="{{index $c "path"}}" placeholder="/backup/destination" required>
+        </div>
+    </fieldset>
+
+    <fieldset x-show="type === 's3'" :disabled="type !== 's3'" x-cloak>
+        <div class="form-row">
+            <div class="form-group">
+                <label>Bucket</label>
+                <input type="text" name="config_bucket" value="{{index $c "bucket"}}" required>
+            </div>
+            <div class="form-group">
+                <label>Region</label>
+                <input type="text" name="config_region" value="{{index $c "region"}}" placeholder="us-east-1" required>
+            </div>
+        </div>
+        <div class="form-group">
+            <label>Access key ID</label>
+            <input type="text" name="config_access_key_id" autocomplete="off"
+                placeholder="{{if index $c "access_key_id"}}Saved, leave blank to keep{{else}}Uses the default credential chain when blank{{end}}">
+        </div>
+        <div class="form-group">
+            <label>Secret access key</label>
+            <input type="password" name="config_secret_access_key" autocomplete="new-password"
+                placeholder="{{if index $c "secret_access_key"}}Saved, leave blank to keep{{end}}">
+        </div>
+        <div class="form-group">
+            <label>Custom endpoint</label>
+            <input type="url" name="config_endpoint" value="{{index $c "endpoint"}}" placeholder="https://minio.example.com:9000">
+            <small class="hint">For S3-compatible storage such as MinIO or DigitalOcean Spaces.</small>
+        </div>
+        <div class="form-group">
+            <label>Path prefix</label>
+            <input type="text" name="config_prefix" value="{{index $c "prefix"}}" placeholder="archivist">
+        </div>
+        <div class="form-group">
+            <label>Storage class</label>
+            {{$tier := index $c "storage_tier"}}
+            <select name="config_storage_tier">
+                <option value="STANDARD" {{if eq $tier "STANDARD"}}selected{{end}}>Standard: frequent access</option>
+                <option value="STANDARD_IA" {{if eq $tier "STANDARD_IA"}}selected{{end}}>Standard-IA: infrequent access</option>
+                <option value="ONEZONE_IA" {{if eq $tier "ONEZONE_IA"}}selected{{end}}>One Zone-IA: single AZ</option>
+                <option value="INTELLIGENT_TIERING" {{if eq $tier "INTELLIGENT_TIERING"}}selected{{end}}>Intelligent-Tiering</option>
+                <option value="GLACIER_IR" {{if eq $tier "GLACIER_IR"}}selected{{end}}>Glacier Instant Retrieval</option>
+                <option value="GLACIER" {{if eq $tier "GLACIER"}}selected{{end}}>Glacier Flexible Retrieval: 3-5 hour restore</option>
+                <option value="DEEP_ARCHIVE" {{if eq $tier "DEEP_ARCHIVE"}}selected{{end}}>Glacier Deep Archive: 12 hour restore</option>
+            </select>
+        </div>
+    </fieldset>
+
+    <fieldset x-show="type === 'gcs'" :disabled="type !== 'gcs'" x-cloak>
+        <div class="form-row">
+            <div class="form-group">
+                <label>Bucket</label>
+                <input type="text" name="config_bucket" value="{{index $c "bucket"}}" required>
+            </div>
+            <div class="form-group">
+                <label>Project ID</label>
+                <input type="text" name="config_project_id" value="{{index $c "project_id"}}">
+            </div>
+        </div>
+        <div class="form-group">
+            <label>Credentials file</label>
+            <input type="text" name="config_credentials_file" value="{{index $c "credentials_file"}}" placeholder="config/gcs-service-account.json">
+            <small class="hint">Service account key path, relative to the data root.</small>
+        </div>
+        <div class="form-group">
+            <label>Or credentials JSON</label>
+            <textarea name="config_credentials_json" rows="4"
+                placeholder="{{if index $c "credentials_json"}}Saved, leave blank to keep{{else}}{&quot;type&quot;: &quot;service_account&quot;, ...}{{end}}"></textarea>
+        </div>
+        <div class="form-group">
+            <label>Path prefix</label>
+            <input type="text" name="config_prefix" value="{{index $c "prefix"}}" placeholder="archivist">
+        </div>
+        <div class="form-group">
+            <label>Storage class</label>
+            {{$tier := index $c "storage_tier"}}
+            <select name="config_storage_tier">
+                <option value="STANDARD" {{if eq $tier "STANDARD"}}selected{{end}}>Standard: frequent access</option>
+                <option value="NEARLINE" {{if eq $tier "NEARLINE"}}selected{{end}}>Nearline: 30-day minimum</option>
+                <option value="COLDLINE" {{if eq $tier "COLDLINE"}}selected{{end}}>Coldline: 90-day minimum</option>
+                <option value="ARCHIVE" {{if eq $tier "ARCHIVE"}}selected{{end}}>Archive: 365-day minimum</option>
+            </select>
+        </div>
+    </fieldset>
+
+    <fieldset x-show="type === 'gdrive'" :disabled="type !== 'gdrive'" x-cloak>
+        <div class="form-group">
+            <label>Credentials file</label>
+            <input type="text" name="config_credentials_file" value="{{index $c "credentials_file"}}" placeholder="config/gdrive-service-account.json">
+            <small class="hint">Service account key path, relative to the data root.</small>
+        </div>
+        <div class="form-group">
+            <label>Or credentials JSON</label>
+            <textarea name="config_credentials_json" rows="4"
+                placeholder="{{if index $c "credentials_json"}}Saved, leave blank to keep{{else}}{&quot;type&quot;: &quot;service_account&quot;, ...}{{end}}"></textarea>
+        </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label>Folder name</label>
+                <input type="text" name="config_folder_name" value="{{index $c "folder_name"}}" placeholder="archivist-backups">
+            </div>
+            <div class="form-group">
+                <label>Or folder ID</label>
+                <input type="text" name="config_folder_id" value="{{index $c "folder_id"}}">
+                <small class="hint">Overrides the folder name.</small>
+            </div>
+        </div>
+    </fieldset>
+
+    <fieldset x-show="type === 'azure'" :disabled="type !== 'azure'" x-cloak
+        x-data="{ auth: '{{if index $c "account_key"}}account_key{{else if index $c "sas_token"}}sas_token{{else if index $c "connection_string"}}connection_string{{else}}account_key{{end}}' }">
+        <div class="form-row">
+            <div class="form-group">
+                <label>Account name</label>
+                <input type="text" name="config_account_name" value="{{index $c "account_name"}}" required>
+            </div>
+            <div class="form-group">
+                <label>Container</label>
+                <input type="text" name="config_container" value="{{index $c "container"}}" required>
+            </div>
+        </div>
+        <div class="form-group">
+            <label>Authentication</label>
+            <select x-model="auth">
+                <option value="account_key">Account key</option>
+                <option value="sas_token">SAS token</option>
+                <option value="connection_string">Connection string</option>
+            </select>
+        </div>
+        <div class="form-group" x-show="auth === 'account_key'">
+            <label>Account key</label>
+            <input type="password" name="config_account_key" autocomplete="new-password" :disabled="auth !== 'account_key'"
+                placeholder="{{if index $c "account_key"}}Saved, leave blank to keep{{end}}">
+        </div>
+        <div class="form-group" x-show="auth === 'sas_token'" x-cloak>
+            <label>SAS token</label>
+            <input type="password" name="config_sas_token" autocomplete="new-password" :disabled="auth !== 'sas_token'"
+                placeholder="{{if index $c "sas_token"}}Saved, leave blank to keep{{else}}sv=2020-08-04&amp;ss=b...{{end}}">
+        </div>
+        <div class="form-group" x-show="auth === 'connection_string'" x-cloak>
+            <label>Connection string</label>
+            <textarea name="config_connection_string" rows="3" :disabled="auth !== 'connection_string'"
+                placeholder="{{if index $c "connection_string"}}Saved, leave blank to keep{{else}}DefaultEndpointsProtocol=https;AccountName=...{{end}}"></textarea>
+        </div>
+        <div class="form-group">
+            <label>Path prefix</label>
+            <input type="text" name="config_prefix" value="{{index $c "prefix"}}" placeholder="archivist">
+        </div>
+        <div class="form-group">
+            <label>Access tier</label>
+            {{$tier := index $c "storage_tier"}}
+            <select name="config_storage_tier">
+                <option value="" {{if not $tier}}selected{{end}}>Account default</option>
+                <option value="Hot" {{if eq $tier "Hot"}}selected{{end}}>Hot: frequent access</option>
+                <option value="Cool" {{if eq $tier "Cool"}}selected{{end}}>Cool: 30-day minimum</option>
+                <option value="Cold" {{if eq $tier "Cold"}}selected{{end}}>Cold: 90-day minimum</option>
+                <option value="Archive" {{if eq $tier "Archive"}}selected{{end}}>Archive: 180-day minimum, needs rehydration</option>
+            </select>
+        </div>
+    </fieldset>
+
+    <fieldset x-show="type === 'b2'" :disabled="type !== 'b2'" x-cloak>
+        <div class="form-group">
+            <label>Bucket</label>
+            <input type="text" name="config_bucket" value="{{index $c "bucket"}}" required>
+        </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label>Application key ID</label>
+                <input type="text" name="config_key_id" value="{{index $c "key_id"}}" required>
+            </div>
+            <div class="form-group">
+                <label>Application key</label>
+                <input type="password" name="config_application_key" autocomplete="new-password"
+                    {{if index $c "application_key"}}placeholder="Saved, leave blank to keep"{{else}}required{{end}}>
+            </div>
+        </div>
+        <div class="form-group">
+            <label>Path prefix</label>
+            <input type="text" name="config_prefix" value="{{index $c "prefix"}}" placeholder="archivist">
+        </div>
+    </fieldset>
+
+    <label class="switch">
+        <input type="checkbox" name="enabled" value="true" {{if .Enabled}}checked{{end}}>
+        <span>Enabled</span>
+    </label>
+
+    <div class="form-actions">
+        <button type="button" class="btn" data-close-modal>Cancel</button>
+        <button type="submit" class="btn btn-primary">{{if $edit}}Save changes{{else}}Create backend{{end}}</button>
+    </div>
+</form>
+{{end}}

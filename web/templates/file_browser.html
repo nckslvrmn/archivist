@@ -1,39 +1,26 @@
-<div style="margin-bottom: 0.5rem;">
-    <button type="button" class="btn btn-primary"
-            @click="currentPath = '{{.CurrentPath}}'"
-            style="width: 100%;">
-        📍 Select Current Directory: {{.CurrentPath}}
-    </button>
+<div class="file-browser-path">
+    <code>/{{.Path}}</code>
+    <button type="button" class="btn btn-sm btn-primary" data-pick-path="{{.CurrentPath}}">Use this directory</button>
 </div>
 
-{{if .ParentPath}}
-<div style="margin-bottom: 0.5rem;">
-    <button type="button" class="btn"
-            @click="browsePath = '{{.ParentPath}}'; currentPath = '{{.ParentPathFull}}'; $nextTick(() => htmx.trigger('#file-browser-content', 'loadFiles'))"
-            style="width: 100%;">
-        .. (Up to parent directory)
-    </button>
-</div>
-{{end}}
-
-{{if eq (len .Entries) 0}}
-<p class="empty-state">No directories found</p>
-{{else}}
-<div style="display: flex; flex-direction: column; gap: 0.5rem;">
+<ul class="file-list">
+    {{if .Path}}
+    <li>
+        <button type="button" class="file-entry" hx-get="/api/v1/sources/html?path={{query .ParentPath}}" hx-target="#file-browser-content">
+            <span class="file-icon" aria-hidden="true">↰</span>
+            <span>Parent directory</span>
+        </button>
+    </li>
+    {{end}}
     {{range .Entries}}
-    {{if eq .Type "directory"}}
-    <button type="button" class="btn"
-            @click="browsePath = '{{.RelPath}}'; currentPath = '{{.Path}}'; $nextTick(() => htmx.trigger('#file-browser-content', 'loadFiles'))"
-            style="width: 100%; text-align: left; display: flex; align-items: center; gap: 0.5rem;">
-        <span style="font-size: 1.2em;">📁</span>
-        <div style="flex: 1;">
-            <div><strong>{{.Name}}</strong></div>
-            {{if gt .FileCount 0}}
-            <div style="font-size: 0.85em; color: var(--text-secondary);">{{.FileCount}} files</div>
-            {{end}}
-        </div>
-    </button>
+    <li>
+        <button type="button" class="file-entry" hx-get="/api/v1/sources/html?path={{query .RelPath}}" hx-target="#file-browser-content">
+            <span class="file-icon" aria-hidden="true">📁</span>
+            <span class="file-name">{{.Name}}</span>
+            {{if gt .FileCount 0}}<span class="hint">{{.FileCount}} files, {{bytes .Size}}</span>{{end}}
+        </button>
+    </li>
+    {{else}}
+    <li class="empty-state">No subdirectories</li>
     {{end}}
-    {{end}}
-</div>
-{{end}}
+</ul>

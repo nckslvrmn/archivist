@@ -1,59 +1,60 @@
-{{if .}}
-{{range .}}
-<div class="card">
+{{range .}}{{$t := .Task}}
+<article class="card" data-task="{{$t.ID}}"
+    x-data="{ id: $el.dataset.task, enabled: {{$t.Enabled}}, get run() { return Alpine.store('runs').forTask(this.id) } }">
     <div class="card-header">
         <div>
-            <div class="card-title">
-                <span>{{.Task.Name}}</span>
-                <span class="badge badge-{{if .Task.Enabled}}success{{else}}disabled{{end}}">
-                    {{if .Task.Enabled}}Enabled{{else}}Disabled{{end}}
-                </span>
-            </div>
-            <div style="color: #666; font-size: 0.85rem;">{{.Task.Description}}</div>
+            <h3 class="card-title">
+                {{$t.Name}}
+                <span class="badge badge-{{if $t.Enabled}}success{{else}}disabled{{end}}">{{if $t.Enabled}}enabled{{else}}disabled{{end}}</span>
+                <span class="badge badge-info" x-show="run" x-cloak>running</span>
+            </h3>
+            {{with $t.Description}}<div class="muted">{{.}}</div>{{end}}
         </div>
         <div class="card-actions">
-            <button class="btn btn-sm btn-primary" {{if .Task.Enabled}} hx-post="/api/v1/tasks/{{.Task.ID}}/execute"
-                hx-swap="none"
-                hx-on::after-request="htmx.trigger('body', 'taskUpdated'); showToast('Task execution started', 'success')"
-                {{else}}disabled{{end}}>
-                Run Now
-            </button>
-            <button class="btn btn-sm" hx-post="/api/v1/tasks/{{.Task.ID}}/dry-run" hx-target="#dry-run-modal"
-                hx-swap="innerHTML"
-                hx-on::after-request="window.dispatchEvent(new CustomEvent('open-task-dry-run-modal'))">
-                Dry Run
-            </button>
-            <button class="btn btn-sm" hx-get="/api/v1/tasks/form/edit/{{.Task.ID}}" hx-target="#edit-task-modal"
-                hx-swap="innerHTML"
-                hx-on::after-request="window.dispatchEvent(new CustomEvent('open-task-edit-modal'))">
-                Edit
-            </button>
-            <button class="btn btn-sm btn-danger" hx-delete="/api/v1/tasks/{{.Task.ID}}"
-                hx-confirm="Are you sure you want to delete this task?" hx-target="closest .card"
-                hx-swap="outerHTML swap:1s"
-                hx-on::after-request="htmx.trigger('body', 'taskUpdated'); showToast('Task deleted', 'success')">
-                Delete
-            </button>
+            <button class="btn btn-sm btn-primary" hx-post="/api/v1/tasks/{{$t.ID}}/execute" hx-swap="none"
+                :disabled="!enabled || run" {{if not $t.Enabled}}disabled title="Enable the task to run it"{{end}}>Run now</button>
+            <button class="btn btn-sm" hx-post="/api/v1/tasks/{{$t.ID}}/dry-run" hx-target="#modal-body">Dry run</button>
+            <button class="btn btn-sm" hx-get="/api/v1/tasks/form/edit/{{$t.ID}}" hx-target="#modal-body">Edit</button>
+            <button class="btn btn-sm btn-danger" hx-delete="/api/v1/tasks/{{$t.ID}}" hx-swap="none"
+                hx-confirm="Delete task {{$t.Name}}?" :disabled="run">Delete</button>
         </div>
     </div>
-    <div class="card-body">
-        <p><strong>Mode:</strong> {{if eq .Task.ArchiveOptions.Format "sync"}}🔄 Sync{{else}}📦 Archive{{end}}</p>
-        <p><strong>Source:</strong> {{.Task.SourcePath}}</p>
-        <p><strong>Schedule:</strong> {{.Task.Schedule.Type}}</p>
-        <p><strong>Backends:</strong> {{len .Task.BackendIDs}}</p>
-    </div>
+
+    <dl class="card-body facts">
+        <div><dt>Mode</dt><dd>{{if eq $t.ArchiveOptions.Format "sync"}}sync{{else}}archive, {{$t.ArchiveOptions.Format}}{{end}}</dd></div>
+        <div><dt>Source</dt><dd class="mono">{{$t.SourcePath}}</dd></div>
+        <div><dt>Schedule</dt><dd>
+            {{- if eq $t.Schedule.Type "simple"}}{{$t.Schedule.SimpleType}}
+            {{- else if eq $t.Schedule.Type "cron"}}<code>{{$t.Schedule.CronExpr}}</code>
+            {{- else}}manual{{end -}}
+        </dd></div>
+        <div><dt>Backends</dt><dd>{{len $t.BackendIDs}}</dd></div>
+        {{with $t.LastRun}}<div><dt>Last run</dt><dd><time datetime="{{iso .}}">{{datetime .}}</time></dd></div>{{end}}
+        {{if and $t.Enabled $t.NextRun (ne $t.Schedule.Type "manual")}}<div><dt>Next run</dt><dd><time datetime="{{iso $t.NextRun}}">{{datetime $t.NextRun}}</time></dd></div>{{end}}
+    </dl>
+
+    <template x-if="run">
+        <div class="run-progress">
+            <template x-for="[label, pct] in Object.entries(run.bars)" :key="label">
+                <div class="run-bar">
+                    <div class="run-bar-label"><span x-text="label"></span><span x-text="Math.round(pct) + '%'"></span></div>
+                    <div class="progress"><div class="progress-fill" :style="{ width: pct + '%' }"></div></div>
+                </div>
+            </template>
+            <div class="hint mono truncate" x-text="run.file"></div>
+        </div>
+    </template>
+
     <div class="card-footer">
         {{if and .Stats (gt .Stats.TotalExecutions 0)}}
-        <span class="badge badge-success">{{.Stats.SuccessCount}} successes</span>
-        {{if gt .Stats.FailureCount 0}}
-        <span class="badge badge-danger">{{.Stats.FailureCount}} failures</span>
-        {{end}}
+        <span class="badge badge-success">{{.Stats.SuccessCount}} succeeded</span>
+        {{if gt .Stats.FailureCount 0}}<span class="badge badge-danger">{{.Stats.FailureCount}} failed</span>{{end}}
+        {{if .Stats.AverageDurationMs}}<span>avg {{duration .Stats.AverageDurationMs}}</span>{{end}}
         {{else}}
-        <span>No executions yet</span>
+        <span>No runs yet</span>
         {{end}}
     </div>
-</div>
-{{end}}
+</article>
 {{else}}
-<p class="empty-state">No tasks configured. Create your first task!</p>
+<p class="empty-state">No tasks yet. Create one to schedule your first backup.</p>
 {{end}}

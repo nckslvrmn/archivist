@@ -32,9 +32,9 @@ func newFakeBackend() *fakeBackend {
 	return &fakeBackend{remote: make(map[string]backend.BackupInfo)}
 }
 
-func (f *fakeBackend) Initialize(map[string]interface{}, backend.PathResolver) error { return nil }
-func (f *fakeBackend) Test() error                                                   { return nil }
-func (f *fakeBackend) Close() error                                                  { return nil }
+func (f *fakeBackend) Initialize(map[string]any, backend.PathResolver) error { return nil }
+func (f *fakeBackend) Test() error                                           { return nil }
+func (f *fakeBackend) Close() error                                          { return nil }
 
 func (f *fakeBackend) Upload(ctx context.Context, localPath, remotePath string, progress backend.ProgressCallback) error {
 	f.mu.Lock()
@@ -92,7 +92,7 @@ func (f *fakeBackend) uploadCount() int {
 func writeFiles(t *testing.T, n int, content string) string {
 	t.Helper()
 	src := t.TempDir()
-	for i := 0; i < n; i++ {
+	for i := range n {
 		name := filepath.Join(src, fmt.Sprintf("f%03d.txt", i))
 		if err := os.WriteFile(name, []byte(content), 0644); err != nil {
 			t.Fatal(err)

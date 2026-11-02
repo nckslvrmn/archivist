@@ -1,22 +1,40 @@
+{{define "status"}}<span class="badge badge-{{if eq . "success"}}success{{else if eq . "failed"}}danger{{else if eq . "running"}}info{{else}}disabled{{end}}">{{.}}</span>{{end}}
+
 {{if .}}
-{{range .}}
-<div class="card">
-    <div class="card-header">
-        <div>
-            <div class="card-title">{{.TaskName}}</div>
-            <div style="color: #666; font-size: 0.85rem;">{{.StartedAt}}</div>
-        </div>
-        <span class="badge badge-{{if eq .Status "success"}}success{{else if eq .Status "failed"}}danger{{else if eq .Status "running"}}info{{else}}disabled{{end}}">
-            {{.Status}}
-        </span>
-    </div>
-    <div class="card-body">
-        {{if .ErrorMessage}}
-        <p style="color: #ff6b6b;">Error: {{.ErrorMessage}}</p>
-        {{end}}
-    </div>
+<div class="table-wrap">
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Task</th>
+                <th>Status</th>
+                <th>Started</th>
+                <th class="num">Duration</th>
+                <th class="num">Size</th>
+                <th>Backends</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{range .}}
+            <tr>
+                <td>{{.TaskName}}</td>
+                <td>{{template "status" .Status}}</td>
+                <td><time datetime="{{iso .StartedAt}}">{{datetime .StartedAt}}</time></td>
+                <td class="num">{{if .DurationMs}}{{duration .DurationMs}}{{end}}</td>
+                <td class="num">{{if .ArchiveSize}}{{bytes .ArchiveSize}}{{end}}</td>
+                <td>
+                    {{range .BackendResults}}
+                    <span class="badge badge-{{if eq .Status "failed"}}danger{{else}}success{{end}}"
+                        title="{{.Status}}{{with .ErrorMessage}}: {{.}}{{end}}">{{.BackendName}}</span>
+                    {{end}}
+                </td>
+            </tr>
+            {{with .ErrorMessage}}
+            <tr class="row-error"><td colspan="6">{{.}}</td></tr>
+            {{end}}
+            {{end}}
+        </tbody>
+    </table>
 </div>
-{{end}}
 {{else}}
-<p class="empty-state">No execution history</p>
+<p class="empty-state">No runs yet.</p>
 {{end}}

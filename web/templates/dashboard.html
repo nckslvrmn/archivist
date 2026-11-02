@@ -1,52 +1,62 @@
-<h2>Dashboard</h2>
 <div class="stats-grid">
     <div class="stat-card">
         <h3>Tasks</h3>
         <p class="stat-value">{{.TotalTasks}}</p>
-        <p class="stat-label">Total Tasks</p>
+        <p class="stat-label">{{.EnabledTasks}} enabled</p>
     </div>
     <div class="stat-card">
         <h3>Backends</h3>
         <p class="stat-value">{{.TotalBackends}}</p>
-        <p class="stat-label">Configured</p>
+        <p class="stat-label">{{.EnabledBackends}} enabled</p>
     </div>
     <div class="stat-card">
-        <h3>Executions</h3>
+        <h3>Runs</h3>
         <p class="stat-value">{{.ExecutionStats.Total}}</p>
-        <p class="stat-label">Total</p>
+        <p class="stat-label">{{.ExecutionStats.Last24h}} in the last 24h</p>
     </div>
     <div class="stat-card">
-        <h3>Success Rate</h3>
-        <p class="stat-value">{{if .SuccessRate}}{{printf "%.0f" .SuccessRate}}%{{else}}-{{end}}</p>
-        <p class="stat-label">All Time</p>
+        <h3>Success rate</h3>
+        <p class="stat-value">{{if .ExecutionStats.Total}}{{printf "%.0f" .SuccessRate}}%{{else}}-{{end}}</p>
+        <p class="stat-label">{{.ExecutionStats.Failed}} failed</p>
     </div>
 </div>
 
-<h3>Recent Activity</h3>
-<div class="activity-list">
+<section x-data>
+    <h3 class="section-title">Running</h3>
+    <template x-for="run in $store.runs.list" :key="run.id">
+        <article class="card">
+            <div class="card-header">
+                <h3 class="card-title" x-text="run.task_name"></h3>
+                <button class="btn btn-sm btn-danger" @click="$store.runs.cancel(run.id)">Cancel</button>
+            </div>
+            <div class="run-progress">
+                <template x-for="[label, pct] in Object.entries(run.bars)" :key="label">
+                    <div class="run-bar">
+                        <div class="run-bar-label"><span x-text="label"></span><span x-text="Math.round(pct) + '%'"></span></div>
+                        <div class="progress"><div class="progress-fill" :style="{ width: pct + '%' }"></div></div>
+                    </div>
+                </template>
+                <div class="hint mono truncate" x-text="run.file"></div>
+            </div>
+        </article>
+    </template>
+    <p class="empty-state" x-show="!$store.runs.list.length">Nothing running</p>
+</section>
+
+<section>
+    <h3 class="section-title">Recent activity</h3>
     {{if .RecentExecutions}}
-    {{range .RecentExecutions}}
-    <div class="card">
-        <div class="card-header">
-            <span>{{.TaskName}}</span>
-            <span class="badge badge-{{if eq .Status "success"}}success{{else if eq .Status "failed"}}danger{{else}}info{{end}}">
-                {{.Status}}
-            </span>
-        </div>
-        <div class="card-footer">
-            <span>{{.StartedAt}}</span>
-            {{if .DurationMs}}
-            <span>{{.DurationMs}}ms</span>
-            {{end}}
-        </div>
-    </div>
-    {{end}}
+    <ul class="activity-list">
+        {{range .RecentExecutions}}
+        <li class="activity-item">
+            <span class="badge badge-{{if eq .Status "success"}}success{{else if eq .Status "failed"}}danger{{else if eq .Status "running"}}info{{else}}disabled{{end}}">{{.Status}}</span>
+            <span class="activity-name">{{.TaskName}}</span>
+            <span class="hint">{{if .DurationMs}}{{duration .DurationMs}}{{end}}</span>
+            <time class="hint" datetime="{{iso .StartedAt}}">{{datetime .StartedAt}}</time>
+        </li>
+        {{end}}
+    </ul>
     {{else}}
-    <p class="empty-state">No recent activity</p>
+    <p class="empty-state">No runs yet</p>
     {{end}}
-</div>
-
-<h3>Running Tasks</h3>
-<div class="task-list">
-    <p class="empty-state">No tasks currently running</p>
-</div>
+</section>

@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -25,6 +27,9 @@ const (
 	defaultRootDir = "/data"
 )
 
+// Set at build time with -ldflags "-X main.version=...".
+var version = "dev"
+
 func main() {
 	// Parse command line flags
 	port := flag.String("port", getEnv("ARCHIVIST_PORT", defaultPort), "HTTP server port")
@@ -44,7 +49,7 @@ func main() {
 	setupLogging(*logLevel)
 
 	log.Println("Starting Archivist...")
-	log.Printf("Version: %s", getVersion())
+	log.Printf("Version: %s", version)
 	log.Printf("Root directory: %s", *rootDir)
 	log.Printf("Config: %s", configPath)
 	log.Printf("Database: %s", dbPath)
@@ -62,7 +67,7 @@ func main() {
 
 	// Load or create default configuration
 	if err := configMgr.Load(); err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, fs.ErrNotExist) {
 			log.Println("No configuration file found, creating default configuration...")
 			if err := configMgr.CreateDefaultWithPaths(tempDir, sourcesDir); err != nil {
 				log.Fatalf("Failed to create default configuration: %v", err)
@@ -122,6 +127,7 @@ func main() {
 	log.Println("Initializing API server...")
 	server := api.NewServer(configMgr, db, exec, sched, api.Options{
 		AllowedOrigins: splitList(*allowedOrigins),
+		Version:        version,
 	})
 	log.Println("API server initialized")
 	httpServer := &http.Server{
@@ -135,15 +141,15 @@ func main() {
 	// Start HTTP server in a goroutine
 	go func() {
 		log.Printf("HTTP server listening on port %s", *port)
-		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("HTTP server error: %v", err)
 		}
 	}()
 
 	// Wait for interrupt signal to gracefully shutdown the server
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, os.Interrupt, syscall.SIGTERM)
-	<-quit
+	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	<-sigCtx.Done()
 
 	log.Println("Shutting down server...")
 
@@ -169,7 +175,7 @@ func getEnv(key, defaultValue string) string {
 // splitList splits a comma-separated flag value, dropping empty entries.
 func splitList(value string) []string {
 	var out []string
-	for _, part := range strings.Split(value, ",") {
+	for part := range strings.SplitSeq(value, ",") {
 		if part = strings.TrimSpace(part); part != "" {
 			out = append(out, part)
 		}
@@ -202,10 +208,4 @@ func setupLogging(level string) {
 	log.SetFlags(log.Ldate | log.Ltime | log.Lshortfile)
 	// In a more complete implementation, we would set up structured logging
 	// with proper levels using a library like logrus or zap
-}
-
-// getVersion returns the application version
-func getVersion() string {
-	// This would typically be injected at build time using ldflags
-	return "1.0.0-dev"
 }

@@ -30,7 +30,7 @@ type S3Backend struct {
 }
 
 // Initialize sets up the S3 backend
-func (b *S3Backend) Initialize(cfg map[string]interface{}, pathResolver PathResolver) error {
+func (b *S3Backend) Initialize(cfg map[string]any, pathResolver PathResolver) error {
 	// Extract configuration
 	bucket, ok := cfg["bucket"].(string)
 	if !ok || bucket == "" {
@@ -286,8 +286,7 @@ func (b *S3Backend) RemoteHash(ctx context.Context, remotePath string) (string, 
 		Key:    aws.String(key),
 	})
 	if err != nil {
-		var nf *s3types.NotFound
-		if errors.As(err, &nf) {
+		if _, ok := errors.AsType[*s3types.NotFound](err); ok {
 			return "", "", ErrRemoteObjectNotFound
 		}
 		// S3-compatible servers vary in how they signal 404 — fall back to string match.

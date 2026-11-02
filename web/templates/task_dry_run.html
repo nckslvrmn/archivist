@@ -1,116 +1,104 @@
-<div x-data="{
-    formatBytes(b) {
-        if (!b) return '0 B';
-        const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-        const i = Math.floor(Math.log(b) / Math.log(1024));
-        return parseFloat((b / Math.pow(1024, i)).toFixed(2)) + ' ' + sizes[i];
-    }
-}">
+<h2>Dry run: {{.TaskName}}</h2>
 
-<h2 style="margin: 0 0 1.5rem 0;">Dry Run: {{.TaskName}}</h2>
-
-<!-- Summary Card -->
-<div class="dry-run-section">
+<section class="dry-run-section">
     <div class="dry-run-section-header">Summary</div>
     <div class="dry-run-grid">
         <div class="dry-run-stat">
             <div class="dry-run-label">Mode</div>
-            <div class="dry-run-value">{{if eq .Mode "archive"}}Archive{{else}}Sync{{end}}</div>
+            <div class="dry-run-value">{{.Mode}}</div>
         </div>
         <div class="dry-run-stat">
-            <div class="dry-run-label">Total Files</div>
+            <div class="dry-run-label">Files</div>
             <div class="dry-run-value">{{.FilesSummary.TotalFiles}}</div>
         </div>
         <div class="dry-run-stat">
-            <div class="dry-run-label">Total Size</div>
-            <div class="dry-run-value" x-text="formatBytes({{.FilesSummary.TotalSize}})"></div>
+            <div class="dry-run-label">Total size</div>
+            <div class="dry-run-value">{{bytes .FilesSummary.TotalSize}}</div>
         </div>
         <div class="dry-run-stat">
             <div class="dry-run-label">Directories</div>
             <div class="dry-run-value">{{.FilesSummary.TotalDirs}}</div>
         </div>
     </div>
-</div>
+</section>
 
-<!-- Backend Status -->
-<div class="dry-run-section">
-    <div class="dry-run-section-header">Backend Status</div>
-    {{if .BackendPlans}}
-    <div style="display: flex; flex-direction: column; gap: 8px;">
-        {{range .BackendPlans}}
-        <div class="dry-run-backend" style="border-left-color: {{if .Available}}var(--accent){{else}}var(--danger){{end}};">
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-                <div>
-                    <strong>{{.BackendName}}</strong>
-                    <span class="dry-run-type-tag">{{.BackendType}}</span>
-                </div>
-                <span class="badge {{if .Available}}badge-success{{else}}badge-danger{{end}}">
-                    {{if .Available}}ready{{else}}unavailable{{end}}
-                </span>
+<section class="dry-run-section">
+    <div class="dry-run-section-header">Backends</div>
+    {{range .BackendPlans}}
+    <div class="dry-run-backend {{if not .Available}}is-unavailable{{end}}">
+        <div class="row-between">
+            <div>
+                <strong>{{.BackendName}}</strong>
+                <span class="dry-run-type-tag">{{.BackendType}}</span>
             </div>
-            {{if .ErrorMessage}}
-            <div class="dry-run-error">{{.ErrorMessage}}</div>
-            {{end}}
+            <span class="badge {{if .Available}}badge-success{{else}}badge-danger{{end}}">{{if .Available}}ready{{else}}unavailable{{end}}</span>
         </div>
-        {{end}}
+        {{with .ErrorMessage}}<div class="dry-run-error">{{.}}</div>{{end}}
     </div>
     {{else}}
-    <p class="empty-state" style="padding: 16px 0;">No backends configured</p>
+    <p class="empty-state">No backends configured</p>
     {{end}}
-</div>
+</section>
 
-<!-- File Details -->
 {{if .FilesSummary.LargestFile}}
-<div class="dry-run-section">
-    <div class="dry-run-section-header">File Details</div>
+<section class="dry-run-section">
+    <div class="dry-run-section-header">Files</div>
     <div class="dry-run-detail-row">
-        <span class="dry-run-detail-key">Source Path</span>
+        <span class="dry-run-detail-key">Source path</span>
         <span class="dry-run-detail-val">{{.SourcePath}}</span>
     </div>
     <div class="dry-run-detail-row">
-        <span class="dry-run-detail-key">Largest File</span>
-        <span class="dry-run-detail-val">{{.FilesSummary.LargestFile}}</span>
+        <span class="dry-run-detail-key">Largest file</span>
+        <span class="dry-run-detail-val">{{.FilesSummary.LargestFile}} ({{bytes .FilesSummary.LargestFileSize}})</span>
     </div>
-    <div class="dry-run-detail-row">
-        <span class="dry-run-detail-key">Largest File Size</span>
-        <span class="dry-run-detail-val" x-text="formatBytes({{.FilesSummary.LargestFileSize}})"></span>
-    </div>
-</div>
+</section>
 {{end}}
 
-<!-- Archive Details -->
-{{if .ArchiveDetails}}
-<div class="dry-run-section">
-    <div class="dry-run-section-header">Archive Details</div>
+{{with .ArchiveDetails}}
+<section class="dry-run-section">
+    <div class="dry-run-section-header">Archive</div>
     <div class="dry-run-detail-row">
-        <span class="dry-run-detail-key">Archive Name</span>
-        <span class="dry-run-detail-val">{{.ArchiveDetails.ArchiveName}}</span>
+        <span class="dry-run-detail-key">Name</span>
+        <span class="dry-run-detail-val">{{.ArchiveName}}</span>
     </div>
     <div class="dry-run-detail-row">
-        <span class="dry-run-detail-key">Estimated Size</span>
-        <span class="dry-run-detail-val" x-text="formatBytes({{.ArchiveDetails.EstimatedArchiveSize}})"></span>
+        <span class="dry-run-detail-key">Estimated size</span>
+        <span class="dry-run-detail-val">{{bytes .EstimatedArchiveSize}}, about {{pct .CompressionRatio}} of the source</span>
     </div>
-    <div class="dry-run-detail-row">
-        <span class="dry-run-detail-key">Compression Ratio</span>
-        <span class="dry-run-detail-val">{{printf "%.1f" .ArchiveDetails.CompressionRatio}}%</span>
-    </div>
-</div>
+</section>
 {{end}}
 
-<!-- Errors -->
+{{with .SyncDetails}}
+<section class="dry-run-section">
+    <div class="dry-run-section-header">Sync plan</div>
+    <div class="dry-run-grid">
+        <div class="dry-run-stat">
+            <div class="dry-run-label">To upload</div>
+            <div class="dry-run-value">{{len .FilesToUpload}}</div>
+        </div>
+        <div class="dry-run-stat">
+            <div class="dry-run-label">Unchanged</div>
+            <div class="dry-run-value">{{len .FilesToSkip}}</div>
+        </div>
+        <div class="dry-run-stat">
+            <div class="dry-run-label">To delete</div>
+            <div class="dry-run-value">{{len .FilesToDelete}}</div>
+        </div>
+    </div>
+</section>
+{{end}}
+
 {{if .Errors}}
-<div class="dry-run-section dry-run-section-error">
-    <div class="dry-run-section-header" style="color: var(--danger);">Errors</div>
-    <ul style="margin: 0; padding-left: 1.25rem; display: flex; flex-direction: column; gap: 6px;">
-        {{range .Errors}}
-        <li style="color: #ffaaaa; font-size: 0.875rem;">{{.}}</li>
-        {{end}}
+<section class="dry-run-section dry-run-section-error">
+    <div class="dry-run-section-header">Errors</div>
+    <ul class="error-list">
+        {{range .Errors}}<li>{{.}}</li>{{end}}
     </ul>
-</div>
+</section>
 {{end}}
 
-<div class="dry-run-notice">
-    This is a dry run — no files were backed up. Run the task to perform the actual backup.
-</div>
+<p class="dry-run-notice">Dry run only. Nothing was uploaded.</p>
 
+<div class="form-actions">
+    <button type="button" class="btn" data-close-modal>Close</button>
 </div>

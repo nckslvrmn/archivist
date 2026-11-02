@@ -52,7 +52,7 @@ func (s *Server) dashboardHTML(w http.ResponseWriter, r *http.Request) {
 		successRate = float64(executionStats.Success) * 100.0 / float64(executionStats.Total)
 	}
 
-	data := map[string]interface{}{
+	data := map[string]any{
 		"TotalTasks":       len(tasks),
 		"EnabledTasks":     enabledTasks,
 		"TotalBackends":    len(backends),

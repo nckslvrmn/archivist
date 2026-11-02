@@ -3,200 +3,117 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Archivist - Backup Manager</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>Archivist</title>
+    <!-- Error responses raise a toast (app.js) instead of being swapped into the page. -->
+    <meta name="htmx-config" content='{"noSwap": [204, 304, "4xx", "5xx"]}'>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/css/style.css">
 
-    <!-- htmx for AJAX interactions -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/htmx/2.0.7/htmx.min.js"
-        integrity="sha512-IisGoumHahmfNIhP4wUV3OhgQZaaDBuD6IG4XlyjT77IUkwreZL3T3afO4xXuDanSalZ57Un+UlAbarQjNZCTQ=="
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/htmx/4.0.0/htmx.min.js"
+        integrity="sha512-pAQj/PHCBl3lDbT3W4E+1rI8AMxbeaYo4zUvJg6hBPDXawzo6MR5cI5yVvw11LQ0kcvNxiRF2PtIH3zzsw899Q=="
         crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-
-    <!-- Alpine.js for reactive UI components -->
-    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/alpinejs/3.15.0/cdn.js"
-        integrity="sha512-nHfCQtLDRfNgzsuMx2O2Joo3+xM8antMOBxo9GodZry1h33+lWa2Dd3a/lkVY4fHJK1CAkFcUrz2jilsaZFWeQ=="
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/htmx/4.0.0/ext/hx-alpine-compat.min.js"
+        integrity="sha512-iZQRv7+xj66WlYQT0ZRRoIbg2/PylfuHpReF4GU1/sK+LycBMiyAGeGDJKW++5GvEknFmdX9qNIlQn00PupIMg=="
+        crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <script defer src="/js/app.js"></script>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/alpinejs/3.17.5/cdn.min.js"
+        integrity="sha512-6KnFhHgmSX+kDsTz55gSTvN6Q7LnjIregXoc1Tz/wvv2TLjJQ41zneZbAiHogivc0Q71Tv1OLxK9GDRjZQyscQ=="
         crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 </head>
 
-<body x-data="{ currentView: 'dashboard' }">
-    <!-- HTMX progress indicator -->
-    <div id="htmx-indicator"></div>
+<body x-data="{
+        views: ['dashboard', 'tasks', 'backends', 'history'],
+        view: 'dashboard',
+        init() {
+            const fromHash = location.hash.slice(1);
+            if (this.views.includes(fromHash)) this.view = fromHash;
+            this.$watch('view', (v) => history.replaceState(null, '', '#' + v));
+        }
+    }">
+    <div id="htmx-indicator" class="top-progress" aria-hidden="true"></div>
 
     <div class="container">
-        <header>
-            <h1>Archivist</h1>
-            <p class="subtitle">Multi-Cloud Backup Manager</p>
+        <header class="app-header">
+            <div class="brand">
+                <h1>Archivist</h1>
+                <span class="subtitle">Multi-cloud backups</span>
+            </div>
+            <span class="conn" x-data :class="$store.runs.connected ? 'is-live' : 'is-offline'"
+                :title="$store.runs.connected ? 'Receiving live progress' : 'Reconnecting to live progress'">
+                <span class="conn-dot"></span>
+                <span x-text="$store.runs.connected ? 'live' : 'offline'"></span>
+            </span>
         </header>
 
-        <nav>
-            <button class="nav-btn" :class="{ 'active': currentView === 'dashboard' }"
-                @click="currentView = 'dashboard'">
-                Dashboard
-            </button>
-            <button class="nav-btn" :class="{ 'active': currentView === 'tasks' }" @click="currentView = 'tasks'">
-                Tasks
-            </button>
-            <button class="nav-btn" :class="{ 'active': currentView === 'backends' }"
-                @click="currentView = 'backends'">
-                Backends
-            </button>
-            <button class="nav-btn" :class="{ 'active': currentView === 'history' }" @click="currentView = 'history'">
-                History
-            </button>
+        <nav class="tabs" role="tablist">
+            <template x-for="name in views" :key="name">
+                <button class="tab" role="tab" :aria-selected="view === name" @click="view = name"
+                    x-text="name === 'history' ? 'History' : name[0].toUpperCase() + name.slice(1)"></button>
+            </template>
         </nav>
 
         <main>
-            <!-- Dashboard View -->
-            <div x-show="currentView === 'dashboard'" hx-get="/api/v1/dashboard/html" hx-trigger="revealed"
-                hx-swap="innerHTML">
-                <p class="empty-state">Loading dashboard...</p>
-            </div>
-
-            <!-- Tasks View -->
-            <div x-show="currentView === 'tasks'"
-                x-data="{ showCreateModal: false, showEditModal: false, showDryRunModal: false, editTaskId: '', dryRunData: null }"
-                @open-task-edit-modal.window="showEditModal = true"
-                @open-task-dry-run-modal.window="showDryRunModal = true"
-                @close-task-edit-modal.window="showEditModal = false"
-                @close-task-dry-run-modal.window="showDryRunModal = false"
-                @close-create-modal.window="showCreateModal = false">
+            <section x-show="view === 'dashboard'" x-cloak>
                 <div class="view-header">
-                    <h2>Backup Tasks</h2>
-                    <button class="btn btn-primary" @click="showCreateModal = true;
-                        $nextTick(() => htmx.trigger('#create-task-modal', 'loadForm'))">
-                        + New Task
-                    </button>
+                    <h2>Dashboard</h2>
                 </div>
-
-                <!-- Tasks List -->
-                <div hx-get="/api/v1/tasks/html" hx-trigger="revealed, taskUpdated from:body" hx-swap="innerHTML">
-                    <p class="empty-state">Loading tasks...</p>
+                <div hx-get="/api/v1/dashboard/html"
+                    hx-trigger="revealed, taskUpdated from:document, historyUpdated from:document">
+                    <p class="empty-state">Loading...</p>
                 </div>
+            </section>
 
-                <!-- Create Task Modal -->
-                <div x-show="showCreateModal" @click.self="showCreateModal = false" class="modal"
-                    :class="{ 'active': showCreateModal }">
-                    <div class="modal-content">
-                        <span class="close" @click="showCreateModal = false">&times;</span>
-                        <div id="create-task-modal" hx-get="/api/v1/tasks/form/create" hx-trigger="loadForm"
-                            hx-swap="innerHTML"></div>
-                    </div>
-                </div>
-
-                <!-- Edit Task Modal -->
-                <div x-show="showEditModal" @click.self="showEditModal = false" class="modal"
-                    :class="{ 'active': showEditModal }">
-                    <div class="modal-content">
-                        <span class="close" @click="showEditModal = false">&times;</span>
-                        <div id="edit-task-modal"></div>
-                    </div>
-                </div>
-
-                <!-- Dry Run Results Modal -->
-                <div x-show="showDryRunModal" @click.self="showDryRunModal = false" class="modal"
-                    :class="{ 'active': showDryRunModal }">
-                    <div class="modal-content">
-                        <span class="close" @click="showDryRunModal = false">&times;</span>
-                        <div id="dry-run-modal"></div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Backends View -->
-            <div x-show="currentView === 'backends'"
-                x-data="{ showCreateModal: false, showEditModal: false, editBackendId: '' }"
-                @open-backend-edit-modal.window="showEditModal = true"
-                @close-backend-edit-modal.window="showEditModal = false">
+            <section x-show="view === 'tasks'" x-cloak>
                 <div class="view-header">
-                    <h2>Storage Backends</h2>
-                    <button class="btn btn-primary" @click="showCreateModal = true;
-                        $nextTick(() => htmx.trigger('#create-backend-modal', 'loadForm'))">
-                        + New Backend
-                    </button>
+                    <h2>Tasks</h2>
+                    <button class="btn btn-primary" hx-get="/api/v1/tasks/form/create" hx-target="#modal-body">New task</button>
                 </div>
-
-                <!-- Backends List -->
-                <div hx-get="/api/v1/backends/html" hx-trigger="revealed, backendUpdated from:body"
-                    hx-swap="innerHTML">
-                    <p class="empty-state">Loading backends...</p>
+                <div class="card-list" hx-get="/api/v1/tasks/html" hx-trigger="revealed, taskUpdated from:document">
+                    <p class="empty-state">Loading...</p>
                 </div>
+            </section>
 
-                <!-- Create Backend Modal -->
-                <div x-show="showCreateModal" @click.self="showCreateModal = false" class="modal"
-                    :class="{ 'active': showCreateModal }">
-                    <div class="modal-content">
-                        <span class="close" @click="showCreateModal = false">&times;</span>
-                        <div id="create-backend-modal" hx-get="/api/v1/backends/form/create"
-                            hx-trigger="loadForm" hx-swap="innerHTML"></div>
-                    </div>
-                </div>
-
-                <!-- Edit Backend Modal -->
-                <div x-show="showEditModal" @click.self="showEditModal = false" class="modal"
-                    :class="{ 'active': showEditModal }">
-                    <div class="modal-content">
-                        <span class="close" @click="showEditModal = false">&times;</span>
-                        <div id="edit-backend-modal"></div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- History View -->
-            <div x-show="currentView === 'history'">
+            <section x-show="view === 'backends'" x-cloak>
                 <div class="view-header">
-                    <h2>Execution History</h2>
-                    <button class="btn btn-danger" hx-delete="/api/v1/executions"
-                        hx-confirm="Are you sure you want to clear all history?" hx-target="next div"
-                        hx-swap="innerHTML">
-                        Clear History
-                    </button>
+                    <h2>Backends</h2>
+                    <button class="btn btn-primary" hx-get="/api/v1/backends/form/create" hx-target="#modal-body">New backend</button>
                 </div>
+                <div class="card-list" hx-get="/api/v1/backends/html" hx-trigger="revealed, backendUpdated from:document">
+                    <p class="empty-state">Loading...</p>
+                </div>
+            </section>
 
-                <!-- History List -->
-                <div hx-get="/api/v1/executions/html" hx-trigger="revealed, historyUpdated from:body"
-                    hx-swap="innerHTML">
-                    <p class="empty-state">Loading history...</p>
+            <section x-show="view === 'history'" x-cloak>
+                <div class="view-header">
+                    <h2>History</h2>
+                    <button class="btn btn-danger" hx-delete="/api/v1/executions" hx-swap="none"
+                        hx-confirm="Clear all run history?">Clear history</button>
                 </div>
-            </div>
+                <div hx-get="/api/v1/executions/html" hx-trigger="revealed, historyUpdated from:document">
+                    <p class="empty-state">Loading...</p>
+                </div>
+            </section>
         </main>
     </div>
 
-    <!-- Toast Notifications — managed by Alpine.js, no DOM manipulation needed -->
-    <div id="toast-container"
-         x-data="{
-             toasts: [],
-             icons:  { success: '✓', error: '✕', warning: '⚠', info: 'ℹ' },
-             titles: { success: 'Success', error: 'Error', warning: 'Warning', info: 'Info' },
-             show(message, type = 'info', duration = 4000) {
-                 if (!message) return;
-                 const id = Date.now() + Math.random();
-                 this.toasts.push({ id, message, type, hiding: false });
-                 if (duration > 0) setTimeout(() => this.hide(id), duration);
-             },
-             hide(id) {
-                 const t = this.toasts.find(t => t.id === id);
-                 if (!t) return;
-                 t.hiding = true;
-                 setTimeout(() => { this.toasts = this.toasts.filter(t => t.id !== id); }, 250);
-             }
-         }"
-         x-init="window.showToast = (message, type, duration) => $data.show(message, type, duration)">
-        <template x-for="toast in toasts" :key="toast.id">
-            <div class="toast" :class="[toast.type, toast.hiding ? 'hiding' : '']">
-                <div class="toast-icon" x-text="icons[toast.type] || icons.info"></div>
-                <div class="toast-content">
-                    <div class="toast-title" x-text="titles[toast.type] || titles.info"></div>
-                    <div class="toast-message" x-text="toast.message"></div>
-                </div>
-                <button class="toast-close" @click="hide(toast.id)">&times;</button>
+    <dialog id="modal" class="modal">
+        <button type="button" class="modal-close" data-close-modal aria-label="Close">&times;</button>
+        <div id="modal-body"></div>
+    </dialog>
+
+    <div class="toast-container" x-data aria-live="polite">
+        <template x-for="t in $store.toasts.items" :key="t.id">
+            <div class="toast" :class="{ [t.type]: true, hiding: t.hiding }" role="status">
+                <div class="toast-icon" x-text="$store.toasts.icons[t.type] ?? $store.toasts.icons.info"></div>
+                <div class="toast-message" x-text="t.message"></div>
+                <button class="toast-close" @click="$store.toasts.hide(t.id)" aria-label="Dismiss">&times;</button>
             </div>
         </template>
     </div>
-
-    <script src="/js/app.js"></script>
 </body>
 
 </html>

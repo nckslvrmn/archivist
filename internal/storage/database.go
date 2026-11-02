@@ -222,7 +222,7 @@ func (d *Database) ListExecutions(taskID string, status string, limit, offset in
 		FROM executions
 		WHERE 1=1
 	`
-	args := []interface{}{}
+	args := []any{}
 
 	if taskID != "" {
 		query += " AND task_id = ?"
@@ -312,7 +312,7 @@ func (d *Database) attachBackendUploads(executions []models.Execution) error {
 	}
 
 	placeholders := make([]string, len(executions))
-	args := make([]interface{}, len(executions))
+	args := make([]any, len(executions))
 	index := make(map[string]int, len(executions))
 	for i := range executions {
 		placeholders[i] = "?"
@@ -506,7 +506,7 @@ func (d *Database) GetTaskStats(taskID string) (*models.TaskStats, error) {
 // GetExecutionCount returns the count of executions matching criteria
 func (d *Database) GetExecutionCount(since *time.Time, status string) (int, error) {
 	query := "SELECT COUNT(*) FROM executions WHERE 1=1"
-	args := []interface{}{}
+	args := []any{}
 
 	if since != nil {
 		query += " AND started_at >= ?"

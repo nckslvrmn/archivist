@@ -100,7 +100,7 @@ func TestConcurrentWrites(t *testing.T) {
 
 	const writers = 16
 	errs := make(chan error, writers*2)
-	for i := 0; i < writers; i++ {
+	for i := range writers {
 		go func(i int) {
 			uploadedAt := time.Now()
 			errs <- db.AddBackendUpload("exec-1", &models.BackendResult{
@@ -113,7 +113,7 @@ func TestConcurrentWrites(t *testing.T) {
 			errs <- err
 		}()
 	}
-	for i := 0; i < writers*2; i++ {
+	for range writers * 2 {
 		if err := <-errs; err != nil {
 			t.Fatalf("concurrent operation failed: %v", err)
 		}

@@ -3,8 +3,6 @@ package api
 import (
 	"net/http"
 	"strconv"
-
-	"github.com/gorilla/mux"
 )
 
 // listExecutions handles GET /api/v1/executions
@@ -38,8 +36,7 @@ func (s *Server) listExecutions(w http.ResponseWriter, r *http.Request) {
 
 // getExecution handles GET /api/v1/executions/{id}
 func (s *Server) getExecution(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	id := vars["id"]
+	id := r.PathValue("id")
 
 	execution, err := s.db.GetExecution(id)
 	if err != nil {
@@ -52,15 +49,15 @@ func (s *Server) getExecution(w http.ResponseWriter, r *http.Request) {
 
 // cancelExecution handles POST /api/v1/executions/{id}/cancel
 func (s *Server) cancelExecution(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	id := vars["id"]
+	id := r.PathValue("id")
 
 	if err := s.executor.Cancel(id); err != nil {
 		s.error(w, "NOT_FOUND", err.Error(), http.StatusNotFound)
 		return
 	}
 
-	s.success(w, map[string]interface{}{
+	notify(w, "Cancelling execution")
+	s.success(w, map[string]any{
 		"id":     id,
 		"status": "cancelled",
 	})
@@ -73,7 +70,8 @@ func (s *Server) clearHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.success(w, map[string]interface{}{
+	notify(w, "History cleared", "historyUpdated")
+	s.success(w, map[string]any{
 		"message": "Execution history cleared successfully",
 	})
 }

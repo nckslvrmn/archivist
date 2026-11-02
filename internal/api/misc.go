@@ -2,6 +2,8 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -33,12 +35,12 @@ func (s *Server) listSourcesHTML(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Check if target directory exists
-	if _, err := os.Stat(targetDir); os.IsNotExist(err) {
-		s.htmlResponse(w, "file_browser.html", map[string]interface{}{
-			"Path":           subPath,
-			"ParentPath":     "",
-			"ParentPathFull": "",
-			"Entries":        []models.SourceInfo{},
+	if _, err := os.Stat(targetDir); errors.Is(err, fs.ErrNotExist) {
+		s.htmlResponse(w, "file_browser.html", map[string]any{
+			"Path":        subPath,
+			"ParentPath":  "",
+			"CurrentPath": targetDir,
+			"Entries":     []models.SourceInfo{},
 		})
 		return
 	}
@@ -77,38 +79,31 @@ func (s *Server) listSourcesHTML(w http.ResponseWriter, r *http.Request) {
 		size, count := calculateDirSize(fullPath)
 
 		source := SourceWithRelPath{
-			SourceInfo: models.SourceInfo{
-				Path:       fullPath, // Full absolute path
-				Name:       entry.Name(),
-				Type:       "directory",
-				Size:       size,
-				FileCount:  count,
-				Accessible: true,
-			},
-			RelPath: relPath, // Relative path for navigation
+			Path:       fullPath, // Full absolute path
+			Name:       entry.Name(),
+			Type:       "directory",
+			Size:       size,
+			FileCount:  count,
+			Accessible: true,
+			RelPath:    relPath, // Relative path for navigation
 		}
 
 		sources = append(sources, source)
 	}
 
 	// Calculate parent path
-	var parentPath, parentPathFull string
+	var parentPath string
 	if subPath != "" {
-		parentPath = filepath.Dir(subPath)
-		if parentPath == "." {
+		if parentPath = filepath.Dir(subPath); parentPath == "." {
 			parentPath = ""
-			parentPathFull = sourcesDir
-		} else {
-			parentPathFull = filepath.Join(sourcesDir, parentPath)
 		}
 	}
 
-	data := map[string]interface{}{
-		"Path":           subPath,
-		"ParentPath":     parentPath,
-		"ParentPathFull": parentPathFull,
-		"CurrentPath":    targetDir,
-		"Entries":        sources,
+	data := map[string]any{
+		"Path":        subPath,
+		"ParentPath":  parentPath,
+		"CurrentPath": targetDir,
+		"Entries":     sources,
 	}
 
 	s.htmlResponse(w, "file_browser.html", data)
@@ -138,8 +133,8 @@ func (s *Server) listSources(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Check if target directory exists
-	if _, err := os.Stat(targetDir); os.IsNotExist(err) {
-		s.success(w, map[string]interface{}{
+	if _, err := os.Stat(targetDir); errors.Is(err, fs.ErrNotExist) {
+		s.success(w, map[string]any{
 			"path":    subPath,
 			"entries": []models.SourceInfo{},
 		})
@@ -201,7 +196,7 @@ func (s *Server) listSources(w http.ResponseWriter, r *http.Request) {
 		sources = append(sources, source)
 	}
 
-	s.success(w, map[string]interface{}{
+	s.success(w, map[string]any{
 		"path":    subPath,
 		"entries": sources,
 	})
@@ -216,7 +211,7 @@ func (s *Server) getConfig(w http.ResponseWriter, r *http.Request) {
 		config.Backends[i].Config = maskSensitiveFields(config.Backends[i].Config)
 	}
 
-	s.success(w, map[string]interface{}{
+	s.success(w, map[string]any{
 		"version":  config.Version,
 		"settings": config.Settings,
 	})
@@ -235,7 +230,7 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.success(w, map[string]interface{}{
+	s.success(w, map[string]any{
 		"settings": settings,
 	})
 }

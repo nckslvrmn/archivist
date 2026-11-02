@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gorilla/mux"
 	"github.com/nsilverman/archivist/internal/models"
 )
 
@@ -15,9 +14,9 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 	tasks := s.config.GetTasks()
 
 	// Enrich with stats
-	var enrichedTasks []map[string]interface{}
+	var enrichedTasks []map[string]any
 	for _, task := range tasks {
-		taskMap := map[string]interface{}{
+		taskMap := map[string]any{
 			"id":               task.ID,
 			"name":             task.Name,
 			"description":      task.Description,
@@ -47,8 +46,7 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 
 // getTask handles GET /api/v1/tasks/{id}
 func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	id := vars["id"]
+	id := r.PathValue("id")
 
 	task, err := s.config.GetTask(id)
 	if err != nil {
@@ -67,51 +65,9 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Parse retention limits
-	keepLast := formInt(r.FormValue("keep_last"))
-	keepDays := formInt(r.FormValue("keep_days"))
-
-	// Map backup mode and compression choice to a format
-	format, compression := archiveFormat(r.FormValue("backup_mode"), r.FormValue("compression"))
-
-	// Map form to Task model
-	task := models.Task{
-		Name:        r.FormValue("name"),
-		Description: r.FormValue("description"),
-		SourcePath:  r.FormValue("source_path"),
-		BackendIDs:  r.Form["backend_ids"],
-		Schedule: models.Schedule{
-			Type:       r.FormValue("schedule_type"),
-			SimpleType: r.FormValue("simple_type"),
-			CronExpr:   r.FormValue("cron_expr"),
-		},
-		ArchiveOptions: models.ArchiveOptions{
-			Format:       format,
-			Compression:  compression,
-			UseTimestamp: r.FormValue("use_timestamp") == "true",
-			SyncOptions: models.SyncOptions{
-				DeleteRemote:  r.FormValue("delete_remote") == "true",
-				CompareMethod: r.FormValue("compare_method"),
-			},
-		},
-		RetentionPolicy: models.RetentionPolicy{
-			KeepLast: keepLast,
-			KeepDays: keepDays,
-		},
-		Enabled: r.FormValue("enabled") == "true",
-	}
-
-	// Validate required fields
-	if task.Name == "" {
-		s.error(w, "VALIDATION_ERROR", "Task name is required", http.StatusBadRequest)
-		return
-	}
-	if task.SourcePath == "" {
-		s.error(w, "VALIDATION_ERROR", "Source path is required", http.StatusBadRequest)
-		return
-	}
-	if len(task.BackendIDs) == 0 {
-		s.error(w, "VALIDATION_ERROR", "At least one backend is required", http.StatusBadRequest)
+	task := taskFromForm(r)
+	if msg := validateTask(&task); msg != "" {
+		s.error(w, "VALIDATION_ERROR", msg, http.StatusBadRequest)
 		return
 	}
 
@@ -128,13 +84,26 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	notify(w, "Task created", "taskUpdated", "closeModal")
 	s.success(w, task)
+}
+
+// validateTask returns a message for the first missing required field.
+func validateTask(task *models.Task) string {
+	switch {
+	case task.Name == "":
+		return "Task name is required"
+	case task.SourcePath == "":
+		return "Source path is required"
+	case len(task.BackendIDs) == 0:
+		return "At least one backend is required"
+	}
+	return ""
 }
 
 // updateTask handles PUT /api/v1/tasks/{id}
 func (s *Server) updateTask(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	id := vars["id"]
+	id := r.PathValue("id")
 
 	// Parse form data
 	if err := r.ParseForm(); err != nil {
@@ -142,38 +111,10 @@ func (s *Server) updateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Parse retention limits
-	keepLast := formInt(r.FormValue("keep_last"))
-	keepDays := formInt(r.FormValue("keep_days"))
-
-	// Map backup mode and compression choice to a format
-	format, compression := archiveFormat(r.FormValue("backup_mode"), r.FormValue("compression"))
-
-	// Map form to Task model
-	task := models.Task{
-		Name:        r.FormValue("name"),
-		Description: r.FormValue("description"),
-		SourcePath:  r.FormValue("source_path"),
-		BackendIDs:  r.Form["backend_ids"],
-		Schedule: models.Schedule{
-			Type:       r.FormValue("schedule_type"),
-			SimpleType: r.FormValue("simple_type"),
-			CronExpr:   r.FormValue("cron_expr"),
-		},
-		ArchiveOptions: models.ArchiveOptions{
-			Format:       format,
-			Compression:  compression,
-			UseTimestamp: r.FormValue("use_timestamp") == "true",
-			SyncOptions: models.SyncOptions{
-				DeleteRemote:  r.FormValue("delete_remote") == "true",
-				CompareMethod: r.FormValue("compare_method"),
-			},
-		},
-		RetentionPolicy: models.RetentionPolicy{
-			KeepLast: keepLast,
-			KeepDays: keepDays,
-		},
-		Enabled: r.FormValue("enabled") == "true",
+	task := taskFromForm(r)
+	if msg := validateTask(&task); msg != "" {
+		s.error(w, "VALIDATION_ERROR", msg, http.StatusBadRequest)
+		return
 	}
 
 	// Update task
@@ -187,13 +128,13 @@ func (s *Server) updateTask(w http.ResponseWriter, r *http.Request) {
 		log.Printf("Warning: failed to reschedule task %s: %v", id, err)
 	}
 
+	notify(w, "Task updated", "taskUpdated", "closeModal")
 	s.success(w, task)
 }
 
 // deleteTask handles DELETE /api/v1/tasks/{id}
 func (s *Server) deleteTask(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	id := vars["id"]
+	id := r.PathValue("id")
 
 	// Check if task is running
 	if s.executor.IsRunning(id) {
@@ -210,13 +151,13 @@ func (s *Server) deleteTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	notify(w, "Task deleted", "taskUpdated")
 	s.success(w, map[string]string{"message": "Task deleted successfully"})
 }
 
 // executeTask handles POST /api/v1/tasks/{id}/execute?dry_run=true&backend_ids=id1,id2
 func (s *Server) executeTask(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	id := vars["id"]
+	id := r.PathValue("id")
 
 	// Check for dry_run query parameter
 	dryRun := r.URL.Query().Get("dry_run") == "true"
@@ -247,7 +188,8 @@ func (s *Server) executeTask(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		s.success(w, map[string]interface{}{
+		notify(w, "Task started")
+		s.success(w, map[string]any{
 			"execution_id": executionID,
 			"status":       "running",
 		})
@@ -256,8 +198,7 @@ func (s *Server) executeTask(w http.ResponseWriter, r *http.Request) {
 
 // enableTask handles POST /api/v1/tasks/{id}/enable
 func (s *Server) enableTask(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	id := vars["id"]
+	id := r.PathValue("id")
 
 	task, err := s.config.GetTask(id)
 	if err != nil {
@@ -278,7 +219,7 @@ func (s *Server) enableTask(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	s.success(w, map[string]interface{}{
+	s.success(w, map[string]any{
 		"id":      id,
 		"enabled": true,
 	})
@@ -286,8 +227,7 @@ func (s *Server) enableTask(w http.ResponseWriter, r *http.Request) {
 
 // disableTask handles POST /api/v1/tasks/{id}/disable
 func (s *Server) disableTask(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	id := vars["id"]
+	id := r.PathValue("id")
 
 	task, err := s.config.GetTask(id)
 	if err != nil {
@@ -304,10 +244,41 @@ func (s *Server) disableTask(w http.ResponseWriter, r *http.Request) {
 	// Unschedule task
 	s.scheduler.UnscheduleTask(id)
 
-	s.success(w, map[string]interface{}{
+	s.success(w, map[string]any{
 		"id":      id,
 		"enabled": false,
 	})
+}
+
+// taskFromForm maps a parsed task form onto a Task.
+func taskFromForm(r *http.Request) models.Task {
+	format, compression := archiveFormat(r.FormValue("backup_mode"), r.FormValue("compression"))
+
+	return models.Task{
+		Name:        r.FormValue("name"),
+		Description: r.FormValue("description"),
+		SourcePath:  r.FormValue("source_path"),
+		BackendIDs:  r.Form["backend_ids"],
+		Schedule: models.Schedule{
+			Type:       r.FormValue("schedule_type"),
+			SimpleType: r.FormValue("simple_type"),
+			CronExpr:   r.FormValue("cron_expr"),
+		},
+		ArchiveOptions: models.ArchiveOptions{
+			Format:       format,
+			Compression:  compression,
+			UseTimestamp: r.FormValue("use_timestamp") == "true",
+			SyncOptions: models.SyncOptions{
+				DeleteRemote:  r.FormValue("delete_remote") == "true",
+				CompareMethod: r.FormValue("compare_method"),
+			},
+		},
+		RetentionPolicy: models.RetentionPolicy{
+			KeepLast: formInt(r.FormValue("keep_last")),
+			KeepDays: formInt(r.FormValue("keep_days")),
+		},
+		Enabled: r.FormValue("enabled") == "true",
+	}
 }
 
 // formInt parses an optional non-negative integer form field, returning 0

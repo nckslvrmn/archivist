@@ -26,7 +26,7 @@ type GCSBackend struct {
 }
 
 // Initialize sets up the GCS backend
-func (b *GCSBackend) Initialize(cfg map[string]interface{}, pathResolver PathResolver) error {
+func (b *GCSBackend) Initialize(cfg map[string]any, pathResolver PathResolver) error {
 	// Extract configuration
 	bucket, ok := cfg["bucket"].(string)
 	if !ok || bucket == "" {

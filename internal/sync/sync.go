@@ -184,9 +184,7 @@ func (s *Syncer) uploadAll(ctx context.Context, comparisons []comparison, result
 
 	jobs := make(chan comparison)
 	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for job := range jobs {
 				if ctx.Err() != nil {
 					return
@@ -218,7 +216,7 @@ func (s *Syncer) uploadAll(ctx context.Context, comparisons []comparison, result
 
 				s.reportProgress("syncing", current, total, job.local.RelativePath)
 			}
-		}()
+		})
 	}
 
 	for _, job := range comparisons {

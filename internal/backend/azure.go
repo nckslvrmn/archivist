@@ -25,7 +25,7 @@ type AzureBackend struct {
 }
 
 // Initialize sets up the Azure backend
-func (b *AzureBackend) Initialize(cfg map[string]interface{}, pathResolver PathResolver) error {
+func (b *AzureBackend) Initialize(cfg map[string]any, pathResolver PathResolver) error {
 	// Extract configuration
 	containerName, ok := cfg["container"].(string)
 	if !ok || containerName == "" {

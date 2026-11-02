@@ -29,7 +29,7 @@ func addBackend(t *testing.T, m *Manager, id, secret string) {
 		ID:     id,
 		Type:   "s3",
 		Name:   id,
-		Config: map[string]interface{}{"bucket": "b", "secret_access_key": secret},
+		Config: map[string]any{"bucket": "b", "secret_access_key": secret},
 	}
 	if err := m.AddBackend(b); err != nil {
 		t.Fatalf("AddBackend: %v", err)
@@ -46,7 +46,7 @@ func TestGetReturnsDeepCopy(t *testing.T) {
 
 	cfg := m.Get()
 	// Exactly what api.getConfig does.
-	cfg.Backends[0].Config = map[string]interface{}{"secret_access_key": "REA***"}
+	cfg.Backends[0].Config = map[string]any{"secret_access_key": "REA***"}
 
 	live, err := m.GetBackend("b1")
 	if err != nil {
@@ -129,7 +129,7 @@ func TestGetTasksDeepCopy(t *testing.T) {
 func TestAddBackendCopiesConfig(t *testing.T) {
 	m := newTestManager(t)
 
-	cfgMap := map[string]interface{}{"secret_access_key": "REAL-SECRET"}
+	cfgMap := map[string]any{"secret_access_key": "REAL-SECRET"}
 	if err := m.AddBackend(&models.Backend{ID: "b1", Type: "s3", Name: "b1", Config: cfgMap}); err != nil {
 		t.Fatal(err)
 	}

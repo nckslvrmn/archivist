@@ -2,8 +2,10 @@ package backend
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -19,7 +21,7 @@ type LocalBackend struct {
 }
 
 // Initialize sets up the local backend
-func (l *LocalBackend) Initialize(config map[string]interface{}, pathResolver PathResolver) error {
+func (l *LocalBackend) Initialize(config map[string]any, pathResolver PathResolver) error {
 	path, ok := config["path"].(string)
 	if !ok || path == "" {
 		return fmt.Errorf("local backend requires 'path' configuration")
@@ -201,7 +203,7 @@ func (l *LocalBackend) RemoteHash(ctx context.Context, remotePath string) (strin
 
 	info, err := os.Stat(fullPath)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, fs.ErrNotExist) {
 			return "", "", ErrRemoteObjectNotFound
 		}
 		return "", "", fmt.Errorf("failed to stat %s: %w", remotePath, err)

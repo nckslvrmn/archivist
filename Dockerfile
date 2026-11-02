@@ -1,8 +1,8 @@
 # Build stage
 FROM golang:1.27-alpine AS builder
 
-# Install build dependencies
-RUN apk add --no-cache git gcc musl-dev sqlite-dev
+# Install build dependencies (cgo for go-sqlite3, which bundles SQLite itself)
+RUN apk add --no-cache gcc musl-dev
 
 WORKDIR /app
 
@@ -16,8 +16,10 @@ RUN go mod download
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 
+ARG VERSION=dev
+
 # Build the binary
-RUN CGO_ENABLED=1 GOOS=linux go build -a -installsuffix cgo -ldflags="-w -s" -o archivist ./cmd/archivist
+RUN CGO_ENABLED=1 go build -trimpath -ldflags="-w -s -X main.version=${VERSION}" -o archivist ./cmd/archivist
 
 # Runtime stage
 FROM alpine:latest

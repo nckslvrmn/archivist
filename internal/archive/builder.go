@@ -94,7 +94,7 @@ func (b *Builder) Build(ctx context.Context, taskName string) (*Result, error) {
 	result, err := b.createTarArchive(ctx, root, archivePath, totalSize)
 
 	if err != nil {
-		if removeErr := os.Remove(archivePath); removeErr != nil && !os.IsNotExist(removeErr) {
+		if removeErr := os.Remove(archivePath); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
 			log.Printf("Error removing partial archive %s: %v", archivePath, removeErr)
 		}
 		return nil, err
@@ -258,7 +258,7 @@ func (b *Builder) createTarArchive(ctx context.Context, root, outputPath string,
 	result := &Result{}
 	var bytesProcessed int64
 
-	warn := func(format string, args ...interface{}) {
+	warn := func(format string, args ...any) {
 		msg := fmt.Sprintf(format, args...)
 		log.Printf("archive: %s", msg)
 		if len(result.Warnings) < maxWarnings {
@@ -405,7 +405,7 @@ func (b *Builder) createTarArchive(ctx context.Context, root, outputPath string,
 // Only header.Size bytes are ever written, and a short read is zero-padded:
 // a file that grows or shrinks while being archived must not corrupt the
 // stream for every entry that follows it.
-func (b *Builder) writeRegularFile(tw *tar.Writer, path, name string, info os.FileInfo, warn func(string, ...interface{})) (int64, error) {
+func (b *Builder) writeRegularFile(tw *tar.Writer, path, name string, info os.FileInfo, warn func(string, ...any)) (int64, error) {
 	// Open before writing the header: once a header is written the body is
 	// owed to the stream, so an unreadable file has to be detected first.
 	file, err := os.Open(path)

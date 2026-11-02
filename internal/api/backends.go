@@ -2,12 +2,17 @@ package api
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
+	"maps"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
-	"github.com/gorilla/mux"
 	"github.com/nsilverman/archivist/internal/backend"
+	"github.com/nsilverman/archivist/internal/config"
 	"github.com/nsilverman/archivist/internal/models"
 )
 
@@ -25,8 +30,7 @@ func (s *Server) listBackends(w http.ResponseWriter, r *http.Request) {
 
 // getBackend handles GET /api/v1/backends/{id}
 func (s *Server) getBackend(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	id := vars["id"]
+	id := r.PathValue("id")
 
 	backend, err := s.config.GetBackend(id)
 	if err != nil {
@@ -48,23 +52,7 @@ func (s *Server) createBackend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Build backend from form fields
-	backendData := models.Backend{
-		Name:    r.FormValue("name"),
-		Type:    r.FormValue("type"),
-		Enabled: r.FormValue("enabled") == "true",
-		Config:  make(map[string]interface{}),
-	}
-
-	// Extract config_ prefixed fields into Config map
-	for key, values := range r.Form {
-		if len(key) > 7 && key[:7] == "config_" {
-			configKey := key[7:] // Remove "config_" prefix
-			if len(values) > 0 && values[0] != "" {
-				backendData.Config[configKey] = values[0]
-			}
-		}
-	}
+	backendData := backendFromForm(r)
 
 	// Validate required fields
 	if backendData.Type == "" {
@@ -85,13 +73,13 @@ func (s *Server) createBackend(w http.ResponseWriter, r *http.Request) {
 	// Mask sensitive fields in response
 	backendData.Config = maskSensitiveFields(backendData.Config)
 
+	notify(w, "Backend created", "backendUpdated", "closeModal")
 	s.success(w, backendData)
 }
 
 // updateBackend handles PUT /api/v1/backends/{id}
 func (s *Server) updateBackend(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	id := vars["id"]
+	id := r.PathValue("id")
 
 	// Get existing backend to preserve masked sensitive fields
 	existing, err := s.config.GetBackend(id)
@@ -106,22 +94,13 @@ func (s *Server) updateBackend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Build backend from form fields
-	backendData := models.Backend{
-		Name:    r.FormValue("name"),
-		Type:    r.FormValue("type"),
-		Enabled: r.FormValue("enabled") == "true",
-		Config:  make(map[string]interface{}),
-	}
+	backendData := backendFromForm(r)
+	// The type is fixed at creation; the edit form does not submit it.
+	backendData.Type = existing.Type
 
-	// Extract config_ prefixed fields into Config map
-	for key, values := range r.Form {
-		if len(key) > 7 && key[:7] == "config_" {
-			configKey := key[7:] // Remove "config_" prefix
-			if len(values) > 0 && values[0] != "" {
-				backendData.Config[configKey] = values[0]
-			}
-		}
+	if backendData.Name == "" {
+		s.error(w, "VALIDATION_ERROR", "Backend name is required", http.StatusBadRequest)
+		return
 	}
 
 	// Merge config, preserving original values for masked fields
@@ -136,16 +115,33 @@ func (s *Server) updateBackend(w http.ResponseWriter, r *http.Request) {
 	// Mask sensitive fields in response
 	backendData.Config = maskSensitiveFields(backendData.Config)
 
+	notify(w, "Backend updated", "backendUpdated", "closeModal")
 	s.success(w, backendData)
+}
+
+// backendFromForm maps the backend form onto a Backend. Config fields arrive
+// prefixed with config_; empty values are dropped.
+func backendFromForm(r *http.Request) models.Backend {
+	b := models.Backend{
+		Name:    r.FormValue("name"),
+		Type:    r.FormValue("type"),
+		Enabled: r.FormValue("enabled") == "true",
+		Config:  make(map[string]any),
+	}
+	for key, values := range r.Form {
+		if configKey, ok := strings.CutPrefix(key, "config_"); ok && configKey != "" && values[0] != "" {
+			b.Config[configKey] = values[0]
+		}
+	}
+	return b
 }
 
 // deleteBackend handles DELETE /api/v1/backends/{id}
 func (s *Server) deleteBackend(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	id := vars["id"]
+	id := r.PathValue("id")
 
 	if err := s.config.DeleteBackend(id); err != nil {
-		if err.Error() == "backend is in use by task: " {
+		if errors.Is(err, config.ErrBackendInUse) {
 			s.error(w, "BACKEND_IN_USE", err.Error(), http.StatusConflict)
 		} else {
 			s.error(w, "NOT_FOUND", "Backend not found", http.StatusNotFound)
@@ -153,13 +149,13 @@ func (s *Server) deleteBackend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	notify(w, "Backend deleted", "backendUpdated")
 	s.success(w, map[string]string{"message": "Backend deleted successfully"})
 }
 
 // testBackend handles POST /api/v1/backends/{id}/test
 func (s *Server) testBackend(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	id := vars["id"]
+	id := r.PathValue("id")
 
 	backendCfg, err := s.config.GetBackend(id)
 	if err != nil {
@@ -167,10 +163,21 @@ func (s *Server) testBackend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	recordTest := func(status string) {
+		now := time.Now()
+		backendCfg.LastTest = &now
+		backendCfg.LastTestStatus = status
+		if err := s.config.UpdateBackend(id, backendCfg); err != nil {
+			log.Printf("Warning: failed to update backend test status: %v", err)
+		}
+		notify(w, "", "backendUpdated")
+	}
+
 	// Create backend instance
 	start := time.Now()
 	backendInstance, err := backend.Factory(backendCfg, s.config)
 	if err != nil {
+		recordTest("failed")
 		s.error(w, "CONNECTION_FAILED", err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -181,10 +188,11 @@ func (s *Server) testBackend(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	// Test connection
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 
 	if err := backendInstance.Test(); err != nil {
+		recordTest("failed")
 		s.error(w, "CONNECTION_FAILED", err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -194,15 +202,10 @@ func (s *Server) testBackend(w http.ResponseWriter, r *http.Request) {
 	// Get storage usage
 	usage, _ := backendInstance.GetUsage(ctx)
 
-	// Update backend test status
-	now := time.Now()
-	backendCfg.LastTest = &now
-	backendCfg.LastTestStatus = "success"
-	if err := s.config.UpdateBackend(id, backendCfg); err != nil {
-		log.Printf("Warning: failed to update backend test status: %v", err)
-	}
+	recordTest("success")
+	notify(w, fmt.Sprintf("Connection successful (%d ms)", latency), "backendUpdated")
 
-	result := map[string]interface{}{
+	result := map[string]any{
 		"status":     "success",
 		"message":    "Connection successful",
 		"latency_ms": latency,
@@ -215,12 +218,16 @@ func (s *Server) testBackend(w http.ResponseWriter, r *http.Request) {
 	s.success(w, result)
 }
 
+// sensitiveFields are backend config keys that hold credentials. They are
+// masked in API responses and never rendered back into edit forms.
+var sensitiveFields = []string{"access_key_id", "secret_access_key", "account_key", "application_key", "credentials_json", "refresh_token", "sas_token", "connection_string"}
+
 // maskSensitiveFields masks sensitive configuration values
-func maskSensitiveFields(config map[string]interface{}) map[string]interface{} {
-	masked := make(map[string]interface{})
+func maskSensitiveFields(config map[string]any) map[string]any {
+	masked := make(map[string]any)
 	for k, v := range config {
-		switch k {
-		case "access_key_id", "secret_access_key", "account_key", "application_key", "credentials_json", "refresh_token", "sas_token", "connection_string":
+		switch {
+		case slices.Contains(sensitiveFields, k):
 			if str, ok := v.(string); ok && len(str) > 0 {
 				// Show first 3 chars if available, otherwise just ***
 				if len(str) > 4 {
@@ -238,27 +245,18 @@ func maskSensitiveFields(config map[string]interface{}) map[string]interface{} {
 	return masked
 }
 
-// unmaskSensitiveFields restores original sensitive values if the new value is masked
-func unmaskSensitiveFields(newConfig, oldConfig map[string]interface{}) map[string]interface{} {
-	merged := make(map[string]interface{})
+// unmaskSensitiveFields restores original sensitive values when the new value
+// is blank, absent or masked, so an edit form left empty keeps the secret.
+func unmaskSensitiveFields(newConfig, oldConfig map[string]any) map[string]any {
+	merged := make(map[string]any)
+	maps.Copy(merged, newConfig)
 
-	// Copy all new config values
-	for k, v := range newConfig {
-		merged[k] = v
-	}
-
-	// Restore original values for sensitive fields if they appear to be masked
-	sensitiveFields := []string{"access_key_id", "secret_access_key", "account_key", "application_key", "credentials_json", "refresh_token", "sas_token", "connection_string"}
 	for _, field := range sensitiveFields {
-		if newVal, exists := newConfig[field]; exists {
-			if newStr, ok := newVal.(string); ok {
-				// If the new value looks like a masked value (empty or contains ***), use the original
-				if newStr == "" || newStr == "***" || (len(newStr) > 3 && newStr[len(newStr)-3:] == "***") {
-					if oldVal, oldExists := oldConfig[field]; oldExists {
-						merged[field] = oldVal
-					}
-				}
-			}
+		if newStr, _ := newConfig[field].(string); newStr != "" && !strings.HasSuffix(newStr, "***") {
+			continue
+		}
+		if oldVal, ok := oldConfig[field]; ok {
+			merged[field] = oldVal
 		}
 	}
 
