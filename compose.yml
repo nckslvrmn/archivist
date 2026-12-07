@@ -8,8 +8,8 @@ services:
     - PUID=911
     - PGID=911
     volumes:
-    - /app/archivist:/data
-    - /app:/data/sources
+    - /mnt/ssd/apps/archivist:/data
+    - /mnt/ssd/apps:/data/sources
     labels:
     - "traefik.enable=true"
     - "traefik.http.routers.archivist.rule=Host(`archivist.slvr.io`)"
