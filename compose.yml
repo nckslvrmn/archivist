@@ -9,7 +9,10 @@ services:
     - PGID=911
     volumes:
     - /mnt/ssd/apps/archivist:/data
-    - /mnt/ssd/apps:/data/sources
+    - /mnt/ssd/backups:/data/sources:ro
+    - /mnt/data/nicks_plex/immich/library:/data/sources/immich-library:ro
+    - /mnt/data/nicks_plex/immich/upload:/data/sources/immich-upload:ro
+    - /mnt/ssd/music:/data/sources/roon-music:ro
     labels:
     - "traefik.enable=true"
     - "traefik.http.routers.archivist.rule=Host(`archivist.slvr.io`)"
